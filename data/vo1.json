@@ -1,0 +1,16 @@
+{
+  "nazev": "VO1 - Jednoduché plánování",
+  "zacatek": "2027-01-04",
+  "dny": 2,
+  "lekari": {
+    "Adam": [],
+    "Barbora": []
+  },
+  "smeny": [
+    {"nazev": "denní", "pocet": 1},
+    {"nazev": "noční", "pocet": 1}
+  ],
+  "pravidla": [
+    {"typ": "max_za_den", "max": 1}
+  ]
+}
