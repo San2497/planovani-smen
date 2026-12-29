@@ -25,7 +25,7 @@ python src/main.py data/vu3.json
 3. Stiskni **Start**. Sám od sebe se výpočet nikdy nespustí.
 4. **Pauza** a **Resume** výpočet zastaví a obnoví.
 5. Když změníš zadání nebo nastavení, stiskni **Restart**.
-6. Nalezenými rozpisy se listuje šipkami.
+6. Nalezenými rozpisy se listuje šipkami. Oranžové upozornění znamená, že rozpis pravidla splňuje, ale někdo má málo odpočinku nebo přes 48 hodin týdně.
 7. **Historie** ukáže, co dělaly jednotlivé procesy, i když program spadl.
 8. **Ukončit aplikaci** ihned zastaví všechny procesy a zavře okno. Neuložené zadání se ztratí.
 

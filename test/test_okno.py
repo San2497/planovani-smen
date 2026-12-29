@@ -1,5 +1,6 @@
 """Testy okna. Mačkají skutečná tlačítka, jen místo myši voláním invoke()."""
 
+import gc
 import json
 import sys
 import tempfile
@@ -29,6 +30,10 @@ class TestOkno(unittest.TestCase):
     def zavri(self):
         if not self.zavreno:
             self.okno.ukonci()
+        # Zbytky okna musí uklidit hlavní vlákno. Další test by je jinak mohl uklidit
+        # ve vlákně, které rozděluje práci, a to Tk nedovolí. Aplikace má okno jen jedno.
+        self.okno = None
+        gc.collect()
 
     def cekej(self, podminka, nejdele=20):
         konec = time.monotonic() + nejdele
@@ -119,6 +124,24 @@ class TestOkno(unittest.TestCase):
         self.assertIn("pá 08.01.2027", o.zprava.get())
         self.assertFalse(o.vypocet.nekdo_bezi())
 
+    def test_celkovy_nedostatek_sluzeb_rekne_hned(self):
+        o = self.otevri("vt2")
+        self.pridej_pravidlo({"typ": "nejvyse", "pocet": 2, "obdobi": "týden"})
+        self.stiskni("Start")
+        self.assertIn("potřeba 14 služeb", o.zprava.get())
+        self.assertFalse(o.vypocet.nekdo_bezi())
+
+    def test_upozorneni_na_chybejici_odpocinek(self):
+        o = self.otevri("vo1")
+        self.stiskni("Start")
+        self.cekej(lambda: o.vypocet.stav == "hotovo")
+        texty = set()
+        for _ in range(4):
+            texty.add(o.varovani.get())
+            o.listuj(1)
+        self.assertIn("", texty)  # některé rozpisy jsou v pořádku
+        self.assertTrue(any("bez odpočinku" in text for text in texty))
+
     def test_ukonceni_zavre_okno_i_procesy(self):
         o = self.otevri("vu3")
         self.stiskni("Start")
@@ -137,7 +160,7 @@ class TestOkno(unittest.TestCase):
         h.tabulka_vypoctu.selection_set("0")
         self.cekej(lambda: h.tabulka_procesu.get_children())
         self.assertEqual(h.tabulka_procesu.get_children()[0], "hlavní")
-        self.assertEqual(len(h.tabulka_procesu.get_children()), 4)
+        self.assertEqual(len(h.tabulka_procesu.get_children()), 5)  # hlavní, vlákno a 3 procesy
         h.tabulka_procesu.selection_set("proces 02")
         radky = h.tabulka_zaznamu
         self.cekej(lambda: {radky.item(i, "values")[1] for i in radky.get_children()} == {"proces 02"})
@@ -150,6 +173,8 @@ class TestOkno(unittest.TestCase):
             okno = Okno(KOREN / "data" / "vo1.json", logy)
             zprava = okno.zprava.get()
             okno.ukonci()
+            del okno
+            gc.collect()
         self.assertIn("bez záznamu o konci", zprava)
 
     def test_ulozeni_a_otevreni_souboru(self):

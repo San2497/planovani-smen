@@ -4,12 +4,13 @@ import signal
 import time
 import traceback
 from multiprocessing import Process, parent_process
+from queue import Empty
 from typing import Any, NamedTuple
 
 from hledani import hledej, priprav_kontroly
 from log import Log
 
-KONTROLA_PO = 500  # po kolika krocích se proces podívá na pauzu a konec
+KONTROLA_PO = 1000  # po kolika zkoušených skupinách se proces podívá na pauzu a konec
 ZAPIS_PO = 2  # sekundy mezi záznamy při dlouhém úkolu, o víc se výpadkem proudu nepřijde
 CINNOSTI = ["startuje", "počítá", "pauza", "skončil"]
 STARTUJE, POCITA, PAUZA, SKONCIL = range(4)
@@ -55,11 +56,13 @@ class Pracovnik(Process):
 
     def pracuj(self):
         """Bere úkoly z fronty, dokud nedojdou nebo dokud nemá skončit."""
-        self.zadani = self.sdilene.zadani.get()
+        self.zadani = self.vyzvedni(self.sdilene.zadani)
+        if self.zadani is None:
+            return
         kontroly = priprav_kontroly(self.zadani)
         self.nastav_cinnost(POCITA)
         while not self.preruseno:
-            ukol = self.sdilene.ukoly.get()
+            ukol = self.vyzvedni(self.sdilene.ukoly)
             if ukol is None:  # značka, že úkoly došly
                 break
             cislo_ukolu, zacatek = ukol
@@ -73,6 +76,15 @@ class Pracovnik(Process):
                 nalezeno = self.sdilene.nalezeno[self.cislo]
                 self.log.zapis("úkol hotový", ukol=cislo_ukolu, nalezeno=nalezeno)
         self.nastav_cinnost(SKONCIL)
+
+    def vyzvedni(self, fronta):
+        """Počká na další věc z fronty. Vrátí None, když hlavní proces zmizel."""
+        while parent_process().is_alive():
+            try:
+                return fronta.get(timeout=1)
+            except Empty:
+                pass  # úkoly se ještě rozdělují, zkusíme to znovu
+        return None
 
     def nastav_cinnost(self, cinnost):
         self.sdilene.cinnost[self.cislo] = cinnost

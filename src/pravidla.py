@@ -5,7 +5,7 @@ Funkce kontroluje jen naposledy přidanou směnu, protože ty předchozí
 už byly zkontrolované ve chvíli, kdy se přidávaly.
 
 Parametr pozice říká, na kterých místech rozpisu jsou směny, kterých se pravidlo
-týká ve stejném období. Potřebují ho jen pravidla, která počítají služby.
+týká ve stejném období. Potřebují ho jen pravidla, která počítají služby nebo dny.
 """
 
 DNY = ["po", "út", "st", "čt", "pá", "so", "ne"]
@@ -86,12 +86,16 @@ def nejmene(zadani, rozpis, pravidlo, pozice):
 
 
 def navaznost(zadani, rozpis, pravidlo, pozice):
-    """Po směně "po" nesmí lékař další den na směnu "nesmi"."""
+    """Po směně "po" nesmí lékař dalších "dnu" dnů na směnu "nesmi".
+
+    Bez klíče "dnu" platí jeden den, bez klíče "nesmi" má lékař úplné volno.
+    """
     posledni = zadani.smeny[len(rozpis) - 1]
-    if posledni.nazev != pravidlo["nesmi"]:
+    if "nesmi" in pravidlo and posledni.nazev != pravidlo["nesmi"]:
         return True
     for smena, skupina in zip(zadani.smeny, rozpis):
-        if smena.den == posledni.den - 1 and smena.nazev == pravidlo["po"]:
+        rozdil = posledni.den - smena.den
+        if smena.nazev == pravidlo["po"] and 1 <= rozdil <= pravidlo.get("dnu", 1):
             for lekar in rozpis[-1]:
                 if plati_pro(pravidlo, lekar) and lekar in skupina:
                     return False
@@ -99,15 +103,15 @@ def navaznost(zadani, rozpis, pravidlo, pozice):
 
 
 def dny_za_sebou(zadani, rozpis, pravidlo, pozice):
-    """Lékař pracuje nejvýš daný počet dnů bez přestávky."""
+    """Lékař pracuje nejvýš daný počet dnů bez přestávky, s klíčem "smena" jen na této směně."""
     dnes = zadani.smeny[len(rozpis) - 1].den
     for lekar in rozpis[-1]:
         if not plati_pro(pravidlo, lekar):
             continue
         pracovni_dny = []
-        for smena, skupina in zip(zadani.smeny, rozpis):
-            if lekar in skupina:
-                pracovni_dny.append(smena.den)
+        for i in pozice:
+            if i < len(rozpis) and lekar in rozpis[i]:
+                pracovni_dny.append(zadani.smeny[i].den)
         za_sebou = 1  # dnešek
         while dnes - za_sebou in pracovni_dny:  # jdeme zpátky, dokud nenajdeme volný den
             za_sebou += 1
@@ -157,8 +161,8 @@ PRAVIDLA = {
     "zakaz": (zakaz, {"lekari"}, VYBER),
     "nejvyse": (nejvyse, {"pocet", "obdobi"}, VYBER | {"lekari"}),
     "nejmene": (nejmene, {"pocet", "obdobi"}, VYBER | {"lekari"}),
-    "navaznost": (navaznost, {"po", "nesmi"}, {"lekari"}),
-    "dny_za_sebou": (dny_za_sebou, {"pocet"}, {"lekari"}),
+    "navaznost": (navaznost, {"po"}, {"nesmi", "dnu", "lekari"}),
+    "dny_za_sebou": (dny_za_sebou, {"pocet"}, {"lekari", "smena"}),
     "kvalifikace": (kvalifikace, {"kvalifikace", "pocet"}, VYBER),
     "nesmi_spolu": (nesmi_spolu, {"lekari"}, VYBER),
     "jen_s": (jen_s, {"lekari", "s"}, VYBER),

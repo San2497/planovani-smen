@@ -53,7 +53,7 @@ flowchart LR
 | P8 | Žádná práce dvakrát, žádné zaseknutí | Rozdělení podle začátku rozpisu, viz [4](#4-synchronizace-procesů) |
 | P9 | Zpětná analýza po pádu | Log a okno Historie, viz [9](#9-log) |
 | P10 | Srozumitelné výsledky | Tabulka po dnech a počet služeb každého lékaře |
-| P11 | Něco navíc | Program řekne, který den nejde obsadit. První nalezené rozpisy rozdělují služby rovnoměrně |
+| P11 | Něco navíc | Program před výpočtem řekne, proč rozpis nemůže existovat. U hotového rozpisu upozorní na chybějící odpočinek a přetížení. První nalezené rozpisy rozdělují služby rovnoměrně |
 
 Dva programy jde spustit najednou. Nic spolu nesdílejí a každý výpočet má vlastní složku logu.
 
@@ -68,6 +68,7 @@ Dva programy jde spustit najednou. Nic spolu nesdílejí a každý výpočet má
 | `vypocet.py` | Spouštění a řízení procesů, stav výpočtu |
 | `pracovnik.py` | Pracovní proces |
 | `hledani.py` | Hledání rozpisů a rozdělení práce |
+| `kontrola.py` | Důvod, proč rozpis neexistuje, a upozornění u hotového rozpisu |
 | `pravidla.py` | Jedna funkce pro každé pravidlo |
 | `nacteni.py` | Načtení a kontrola zadání |
 | `log.py` | Zápis a čtení logu |
@@ -94,6 +95,7 @@ classDiagram
         pokracuj()
         ukonci(duvod)
         aktualizuj()
+        rozdavej_ukoly()
         prehled()
     }
     class Pracovnik {
@@ -126,7 +128,9 @@ classDiagram
         datum
         tyden
         nazev
+        poradi
         pocet
+        max
     }
     class Log {
         kdo
@@ -215,11 +219,11 @@ sequenceDiagram
     participant F as Fronty
     participant P as Pracovnik (N×)
     U->>O: Start
-    O->>O: kontrola zadání a dnů
+    O->>O: kontrola zadání a proc_neexistuje()
     O->>V: start()
-    V->>V: rozdel_praci()
-    V->>F: úkoly a značky konce
     V->>P: spuštění procesů
+    V->>V: vlákno: rozdel_praci()
+    V->>F: úkoly a značky konce
     loop dokud nepřijde značka konce
         P->>F: vezmi úkol
         F-->>P: začátek rozpisu
@@ -258,13 +262,13 @@ flowchart TD
     M -- ne --> B
 ```
 
-Dotaz na pauzu a konec se kvůli rychlosti dělá jen po každých 500 krocích, tedy několikrát až mnohokrát za sekundu.
+Dotaz na pauzu a konec se kvůli rychlosti dělá jen po každých 1 000 zkoušených skupinách lékařů, tedy několikrát až mnohokrát za sekundu.
 
 ## 4. Synchronizace procesů
 
 Procesy se používají proto, že v běžném Pythonu může v jednom procesu počítat vždy jen jedno vlákno (GIL).
 
-**Rozdělení práce.** Hlavní proces vytvoří aspoň 20 různých začátků rozpisu na každý proces, pokud jich tolik existuje. Každý rozpis má právě jeden začátek dané délky, takže se nic nepočítá dvakrát a nic nechybí.
+**Rozdělení práce.** Vlákno hlavního procesu vytvoří aspoň 20 různých začátků rozpisu na každý proces, pokud jich tolik existuje. Každý rozpis má právě jeden začátek dané délky, takže se nic nepočítá dvakrát a nic nechybí. U velké nemocnice to trvá i několik sekund. Proto to dělá vlákno a okno mezitím dál reaguje. Pracovní procesy zatím čekají u fronty.
 
 | Prvek | Účel | Proč zrovna tento |
 |---|---|---|
@@ -276,13 +280,15 @@ Procesy se používají proto, že v běžném Pythonu může v jednom procesu p
 | `Event` `konec` | Pokyn všem skončit | Procesy skončí samy a stihnou odevzdat výsledky |
 | `Value` se zámkem | Kolik rozpisů chybí do LIMITu | Kontrola a odečtení musí proběhnout najednou, jinak by se našlo N+1 |
 | `Semaphore` | Nejvýš 1 000 uložených rozpisů | Miliardy rozpisů by zaplnily paměť |
+| `Thread` | Rozdělení práce na úkoly | Zadání i fronta jsou v hlavním procesu, nic se nemusí nikam posílat |
 | `Array` bez zámku | Počty a činnost procesů | Každý zapisuje jen na svoje místo, zámek by zdržoval |
 
 **Proč se to nezasekne:**
 
 - Při ukončení se nejdřív nastaví `konec` a potom `bezi`. Pozastavené procesy se probudí a konec hned uvidí.
 - Hlavní proces při čekání dál čte výsledky. Proces totiž neskončí, dokud je neodevzdá.
-- Kdo neskončí do 1 sekundy, je ukončen násilím.
+- Vlákno se před každou zkoušenou skupinou ptá, jestli má ještě rozdělovat. Hlavní proces počká, až skončí.
+- Proces, který neskončí do 1 sekundy, je ukončen násilím.
 - Pracovní procesy sledují hlavní proces a po jeho pádu samy skončí.
 - Pro nový výpočet se všechny sdílené prvky vytvoří znovu.
 
@@ -296,10 +302,26 @@ Soubor JSON v kódování UTF-8. Zadání se z něj načítá i do něj ukládá
 | `zacatek` | První den období, `RRRR-MM-DD` |
 | `dny` | Počet dnů, alespoň 1 |
 | `lekari` | Jméno lékaře a seznam jeho kvalifikací. Jména se nesmí opakovat |
-| `smeny` | Směny: `nazev`, přesný `pocet` lékařů a nepovinně `dny` v týdnu |
+| `smeny` | Seznam směn, viz níže |
 | `pravidla` | Seznam pravidel, může být prázdný |
 
 Všechny tyto klíče jsou povinné. Noční služba patří ke dni, kdy začíná.
+
+### Směny
+
+| Klíč | Povinný | Význam |
+|---|---|---|
+| `nazev` | ano | Název směny. Směny se píšou v pořadí, v jakém jdou během dne |
+| `pocet` | ano | Kolik lékařů musí sloužit |
+| `max` | ne | Kolik jich smí být nejvíc. Bez něj slouží přesně `pocet` |
+| `dny`, `od`, `do`, `krome` | ne | Ve kterých dnech směna platí, stejně jako [u pravidel](#kterých-směn-se-pravidlo-týká) |
+
+Stejná směna se smí uvést vícekrát s jiným počtem, ale na jeden den smí připadnout jen jednou. Příklad: ve svátek 5. 2. stačí jeden lékař, jinak jsou potřeba dva.
+
+```json
+{"nazev": "denní", "pocet": 2, "krome": ["2027-02-05"]},
+{"nazev": "denní", "pocet": 1, "od": "2027-02-05", "do": "2027-02-05"}
+```
 
 ### Pravidla
 
@@ -308,8 +330,8 @@ Všechny tyto klíče jsou povinné. Noční služba patří ke dni, kdy začín
 | `zakaz` | `lekari` | Uvedení lékaři nesmějí sloužit |
 | `nejvyse` | `pocet`, `obdobi` | Nejvýš tolik služeb za období. Bez `lekari` platí pro každého |
 | `nejmene` | `pocet`, `obdobi` | Aspoň tolik služeb za období. Bez `lekari` platí pro každého |
-| `navaznost` | `po`, `nesmi` | Po směně `po` nesmí být další den směna `nesmi`. Bez `lekari` platí pro každého |
-| `dny_za_sebou` | `pocet` | Nejvýš tolik pracovních dnů bez přestávky. Bez `lekari` platí pro každého |
+| `navaznost` | `po` | Po směně `po` nesmí být další den směna `nesmi`, bez klíče `nesmi` žádná. Nepovinné `dnu` říká, kolik dalších dnů to platí, jinak jeden. Bez `lekari` platí pro každého |
+| `dny_za_sebou` | `pocet` | Nejvýš tolik pracovních dnů bez přestávky. S nepovinným `smena` se počítají jen dny s touto směnou. Bez `lekari` platí pro každého |
 | `kvalifikace` | `kvalifikace`, `pocet` | Na směně je aspoň tolik lékařů s kvalifikací |
 | `nesmi_spolu` | `lekari` | Na jedné směně smí být nejvýš jeden z uvedených |
 | `jen_s` | `lekari`, `s` | Uvedení slouží, jen když je na směně i někdo z `s` |
@@ -319,7 +341,7 @@ Všechny tyto klíče jsou povinné. Noční služba patří ke dni, kdy začín
 
 ### Kterých směn se pravidlo týká
 
-Nepovinné klíče pro všechna pravidla kromě `navaznost`, `dny_za_sebou` a `preference`:
+Nepovinné klíče pro všechna pravidla kromě `navaznost`, `dny_za_sebou` a `preference`, které mají jen klíče uvedené výše:
 
 | Klíč | Příklad | Význam |
 |---|---|---|
@@ -337,6 +359,9 @@ Nepovinné klíče pro všechna pravidla kromě `navaznost`, `dny_za_sebou` a `p
 | Barbora nemůže v pondělí, kromě posledního v měsíci | `{"typ": "zakaz", "lekari": ["Barbora"], "dny": ["po"], "krome": ["2027-01-25"]}` |
 | Eva a Filip spolu jen o víkendech | `{"typ": "nesmi_spolu", "lekari": ["Eva", "Filip"], "dny": ["po", "út", "st", "čt", "pá"]}` |
 | Gabriela nesmí mít dvě noční po sobě | `{"typ": "navaznost", "lekari": ["Gabriela"], "po": "noční", "nesmi": "noční"}` |
+| Nejvýš tři noční za sebou | `{"typ": "dny_za_sebou", "pocet": 3, "smena": "noční"}` |
+| Po noční dva dny volna | `{"typ": "navaznost", "po": "noční", "dnu": 2}` |
+| Na denní směně dva až tři lékaři | Ve `smeny`: `{"nazev": "denní", "pocet": 2, "max": 3}` |
 
 Hotové příklady jsou ve složce `data`.
 
@@ -358,9 +383,10 @@ Konstanty v kódu, které běžný uživatel měnit nemusí:
 | `UKOLU_NA_PROCES` | `vypocet.py` | 20 | Na kolik úkolů se práce dělí |
 | `MAX_ULOZENYCH` | `vypocet.py` | 1000 | Kolik rozpisů jde prohlížet, další se jen počítají |
 | `CEKANI_NA_KONEC` | `vypocet.py` | 1 | Sekundy do násilného ukončení |
-| `KONTROLA_PO` | `pracovnik.py` | 500 | Po kolika krocích se kontroluje pauza |
+| `KONTROLA_PO` | `pracovnik.py` | 1000 | Po kolika zkoušených skupinách se kontroluje pauza |
 | `ZAPIS_PO` | `pracovnik.py` | 2 | Sekundy mezi pravidelnými záznamy do logu |
 | `NECHTENA_SMENA` | `hledani.py` | 3 | Jak silně působí přání lékaře |
+| `MAX_HODIN_TYDNE` | `kontrola.py` | 48 | Od kolika hodin týdně program upozorní na přetížení |
 | `LOGY` | `log.py` | složka `log` | Kam se zapisuje log |
 
 ## 7. Instalace a spuštění
@@ -374,9 +400,13 @@ Instalace není potřeba, stačí Python a složka projektu. Spuštění a zákl
 | Chyba v zápisu u řádku N | Neplatný JSON | Zkontrolovat zvýrazněný řádek a řádek nad ním, nejčastěji čárku |
 | Neznámý klíč, hodnota nebo pravidlo | Překlep | Opravit podle [5](#5-formát-zadání) |
 | … je na jednom místě zadání dvakrát | Třeba dva lékaři stejného jména | Jména odlišit |
+| Směna … nepřipadá na žádný den | Datum nebo den je mimo období | Opravit datum, nebo směnu smazat |
+| Směna … je … zadaná dvakrát | Dva zápisy stejné směny platí pro stejný den | Upravit `od`, `do` nebo `krome` |
 | Pravidlo … se netýká žádné směny | Datum nebo den je mimo období | Opravit datum, nebo pravidlo smazat |
 | Některá hodnota má špatný typ | Třeba text místo čísla | Čísla psát bez uvozovek |
 | Přípustný rozpis neexistuje. Nejde obsadit: … | V uvedený den nejde splnit všechna pravidla | Přidat lékaře nebo uvolnit pravidlo |
+| Přípustný rozpis neexistuje. Od … do … | Za týden nebo celé období lékaři nestačí, nebo nejde splnit pravidlo `nejmene` | Přidat lékaře nebo uvolnit pravidlo |
+| Pozor, dvě směny bez odpočinku nebo přes 48 hodin | Rozpis pravidla splňuje, ale lékaře přetěžuje | Přidat pravidlo `navaznost` nebo `nejvyse` a dát Restart |
 | Hotovo, přípustný rozpis neexistuje | Prohledalo se všechno | Uvolnit některé pravidlo |
 | Některý proces spadl, výsledek není úplný | Chyba nebo ukončení procesu zvenku | Restart, příčinu ukáže Historie |
 | Nejde založit log výpočtu | Do složky projektu se nedá zapisovat | Zkopírovat projekt jinam |
@@ -386,20 +416,21 @@ Chyba v zadání nezastaví výpočet, který už běží.
 
 ## 9. Log
 
-Každý výpočet má složku `log/<datum a čas>_<číslo procesu>` a v ní soubor `hlavní.jsonl` a `proces NN.jsonl` pro každý pracovní proces. Do jednoho souboru píše jen jeden proces, proto není potřeba zámek.
+Každý výpočet má složku `log/<datum a čas>_<číslo procesu>` a v ní soubory `hlavní.jsonl`, `rozdělování.jsonl` pro vlákno, které rozděluje práci, a `proces NN.jsonl` pro každý pracovní proces. Do jednoho souboru píše jen jeden proces nebo vlákno, proto není potřeba zámek.
 
 Jeden řádek je jeden JSON. Každý má klíče `cas`, `kdo` a `udalost`, další závisí na události.
 
 | Událost | Kdo | Další klíče |
 |---|---|---|
-| `start` | hlavní | nastavení, počet úkolů a celé zadání |
+| `start` | hlavní | nastavení a celé zadání |
+| `práce rozdělená` | rozdělování | `ukoly` |
 | `start` | proces | `pid` |
 | `úkol začal`, `úkol hotový` | proces | `ukol`, u hotového i `nalezeno` |
 | `počítá` | proces | `nalezeno`, `kroky` |
 | `pauza` | oba | `nalezeno` |
 | `resume` | hlavní | |
 | `konec pauzy` | proces | |
-| `chyba` | proces | `chyba`, `stopa` |
+| `chyba` | proces, rozdělování | `chyba`, `stopa` |
 | `pád procesu` | hlavní | `proces`, `kod` |
 | `chyba okna` | hlavní | `stopa` |
 | `hlavní proces zmizel` | proces | |
@@ -410,15 +441,16 @@ Jeden řádek je jeden JSON. Každý má klíče `cas`, `kdo` a `udalost`, dalš
 
 ## 10. Testování
 
-Spuštění: `python -m unittest discover test`. Dne 29. 12. 2026 prošlo všech **43 testů** (Python 3.12.10, Windows 11, 16 logických jader).
+Spuštění: `python -m unittest discover test`. Dne 29. 12. 2026 prošlo všech **54 testů** (Python 3.12.10, Windows 11, 16 logických jader).
 
 | Soubor | Testů | Co ověřuje |
 |---|---|---|
 | `test_vo1.py` | 3 | VO1 proti hrubé síle, odmítnutí chybných pravidel |
 | `test_nacteni.py` | 5 | Kódování, opakovaná jména, směny, výběr dnů |
+| `test_kontrola.py` | 8 | Rozšířené směny a pravidla proti hrubé síle, důvody neřešitelnosti na 600 náhodných zadáních, upozornění |
 | `test_ukazky.py` | 8 | VT2, VU3, O4V, R5X a počítací pravidla |
-| `test_vypocet.py` | 10 | Úplnost, LIMIT, TIMEOUT, pauza, restart, pád procesu, dva výpočty najednou |
-| `test_okno.py` | 11 | Tlačítka, změna pravidel za běhu, chyby v zadání, soubory, Historie |
+| `test_vypocet.py` | 11 | Úplnost, velká nemocnice, LIMIT, TIMEOUT, pauza, restart, pád procesu, dva výpočty najednou |
+| `test_okno.py` | 13 | Tlačítka, hlášení a upozornění, změna pravidel za běhu, chyby v zadání, soubory, Historie |
 | `test_log.py` | 6 | Úplnost logu, násilné ukončení, useknutý soubor |
 
 Podmínky ukázek jsou v testech napsané znovu podle zadání, bez funkcí z programu. Chyba v pravidle se tak nemůže schovat tím, že by byla i v testu.
@@ -431,7 +463,7 @@ Podmínky ukázek jsou v testech napsané znovu podle zadání, bez funkcí z pr
 | O4V | Rozpis existuje | Kontrola všech závazných podmínek |
 | R5X | Rozpis neexistuje | V pátek jsou potřeba 4 lékaři, k dispozici jsou 2 |
 
-Celé VT2 trvalo na 16 procesech 13,5 s, při dřívějším měření v jednom procesu asi 2 minuty (odhad z rychlosti hledání).
+Celé VT2 trvalo na 16 procesech 15,5 s, při dřívějším měření v jednom procesu asi 2 minuty (odhad z rychlosti hledání).
 
 Splnění požadavků: P1 až P10 pokrývají testy výše. Neověřené zůstává:
 
@@ -464,12 +496,13 @@ Vstupní rozhraní je zadání v JSON ([5](#5-formát-zadání)), výstupní log
 |---|---|---|
 | 0.1 | 29. 12. 2026 | Formát zadání, základní pravidla, VO1 |
 | 1.0 | 29. 12. 2026 | Všechna pravidla, procesy, okno, log, dokumentace |
+| 1.1 | 29. 12. 2026 | Počet lékařů podle data a v rozmezí, volno po směně, noční za sebou, důvod neřešitelnosti, upozornění na přetížení, rozdělování práce ve vlákně |
 
 Známá omezení:
 
-- **Neřešitelné zadání může trvat dlouho**, když problém není v jednom konkrétním dni, třeba když mají všichni dohromady málo povolených služeb. Pomůže TIMEOUT.
-- **Desítky lékařů a mnoho lidí na směně:** počet možných skupin prudce roste a okno může při startu chvíli nereagovat.
-- **Program neposuzuje, jestli jsou pravidla rozumná.** Když chybí pravidlo o odpočinku, klidně naplánuje denní službu hned po noční. Do každého zadání proto patří `nejvyse` jedna služba za den a `navaznost` po noční, pokud situace neurčuje jinak.
+- **Neřešitelné zadání může trvat dlouho**, když problém vzniká až kombinací pravidel. Kontrola před výpočtem pozná jen den, který nejde obsadit, nedostatek služeb a nesplnitelné minimum. Pomůže TIMEOUT.
+- **Desítky lékařů a mnoho lidí na směně:** počet možných skupin prudce roste a první rozpis se může objevit až po několika sekundách.
+- **Program na přetížení lékařů jen upozorní, nezakáže ho.** Když chybí pravidlo o odpočinku, může naplánovat denní službu hned po noční. Do každého zadání proto patří `nejvyse` jedna služba za den a `navaznost` po noční, pokud situace neurčuje jinak.
 - **Po pádu výpočet nenaváže** a nalezené rozpisy se do logu neukládají.
 - **Rozpisy nejdou exportovat** do souboru.
 - **Staré logy se samy nemažou.**

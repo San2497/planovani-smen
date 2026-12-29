@@ -5,8 +5,10 @@ hlídá časový limit a pozná se konec.
 """
 
 import time
+import traceback
 from multiprocessing import Array, Event, Queue, Semaphore, Value
 from queue import Empty
+from threading import Thread
 
 from hledani import rozdel_praci
 from log import HLAVNI, LOGY, Log, nova_slozka
@@ -14,6 +16,7 @@ from pracovnik import CINNOSTI, SKONCIL, STARTUJE, Pracovnik, Sdilene
 
 UKOLU_NA_PROCES = 20  # víc menších úkolů, aby rychlejší procesy nečekaly na pomalejší
 MAX_ULOZENYCH = 1000  # další rozpisy se jen počítají, miliardy by se nevešly do paměti
+ROZDELOVANI = "rozdělování"  # název vlákna v logu
 MAX_PROCESU = 64  # překlep v počtu procesů nesmí zahltit počítač
 CEKANI_NA_KONEC = 1  # sekund, pak se proces ukončí násilím
 
@@ -41,7 +44,7 @@ class Vypocet:
         self.rozpisy = []
         self.pracovnici = []
         self.spadle = []
-        self.pocet_ukolu = 0
+        self.pocet_ukolu = None  # nevíme, dokud se práce nerozdělí
         self.odpracovano = 0  # sekundy před poslední pauzou
 
     def start(self):
@@ -49,8 +52,6 @@ class Vypocet:
         if self.stav in ("běží", "pauza"):
             return
         self.vynuluj()
-        ukoly = rozdel_praci(self.zadani, self.procesy * UKOLU_NA_PROCES)
-        self.pocet_ukolu = len(ukoly)
         slozka = nova_slozka(self.logy)
         self.log = Log(slozka, HLAVNI)
         self.log.zapis(
@@ -60,7 +61,6 @@ class Vypocet:
             procesy=self.procesy,
             limit=self.limit,
             timeout=self.timeout,
-            ukoly=self.pocet_ukolu,
             lekari=self.zadani.lekari,
             smeny=self.zadani.smeny,
             pravidla=self.zadani.pravidla,
@@ -80,10 +80,7 @@ class Vypocet:
         # Nevyzvednuté věci ve frontách nesmí zdržet konec programu
         self.sdilene.zadani.cancel_join_thread()
         self.sdilene.ukoly.cancel_join_thread()
-        for ukol in enumerate(ukoly, start=1):  # číslo úkolu je kvůli logu
-            self.sdilene.ukoly.put(ukol)
         for _ in range(self.procesy):
-            self.sdilene.ukoly.put(None)  # každý proces dostane svoji značku konce
             # Jako parametr procesu by velké zadání zdržovalo: start by čekal, až si ho převezme
             self.sdilene.zadani.put(self.zadani)
         self.sdilene.bezi.set()
@@ -92,8 +89,29 @@ class Vypocet:
             pracovnik = Pracovnik(cislo, self.sdilene, slozka)
             pracovnik.start()
             self.pracovnici.append(pracovnik)
+        self.rozdavat = True
+        self.vlakno = Thread(target=self.rozdavej_ukoly, args=(Log(slozka, ROZDELOVANI),), daemon=True)
+        self.vlakno.start()
         self.stav = "běží"
         self.bezi_od = time.monotonic()
+
+    def rozdavej_ukoly(self, log):
+        """Rozdělí práci do fronty. Běží ve vlákně, aby při tom okno dál reagovalo."""
+        try:
+            ukoly = rozdel_praci(self.zadani, self.procesy * UKOLU_NA_PROCES, self.smi_rozdavat)
+            if self.rozdavat:
+                for ukol in enumerate(ukoly, start=1):  # číslo úkolu je kvůli logu
+                    self.sdilene.ukoly.put(ukol)
+                self.pocet_ukolu = len(ukoly)
+                log.zapis("práce rozdělená", na_disk=True, ukoly=len(ukoly))
+        except Exception as chyba:  # počet úkolů zůstane None, výpočet tedy skončí jako chyba
+            log.zapis("chyba", na_disk=True, chyba=repr(chyba), stopa=traceback.format_exc())
+        for _ in range(self.procesy):
+            self.sdilene.ukoly.put(None)  # každý proces dostane svoji značku konce
+        log.zavri()
+
+    def smi_rozdavat(self):
+        return self.rozdavat
 
     def cas(self):
         """Čistý čas výpočtu v sekundách, pauza se nepočítá."""
@@ -119,8 +137,10 @@ class Vypocet:
         """Zastaví všechny procesy. Vrátí se, až žádný neběží."""
         if self.stav not in ("běží", "pauza"):
             return
+        self.rozdavat = False
         self.sdilene.konec.set()
         self.sdilene.bezi.set()  # probudí pozastavené procesy, aby si všimly konce
+        self.vlakno.join()
         nejpozdeji = time.monotonic() + CEKANI_NA_KONEC
         while self.nekdo_bezi() and time.monotonic() < nejpozdeji:
             self.precti_vysledky()  # proces neskončí, dokud neodevzdá svoje výsledky

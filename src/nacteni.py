@@ -8,6 +8,7 @@ from pravidla import DNY, OBDOBI, PRAVIDLA, tyka_se
 
 KLICE_ZADANI = {"nazev", "zacatek", "dny", "lekari", "smeny", "pravidla"}
 SEZNAMY = {"lekari", "s", "dny", "krome"}  # klíče, jejichž hodnota musí být seznam
+CISLA = {"pocet": 0, "max": 1, "dnu": 1}  # klíče s celým číslem a jejich nejmenší hodnota
 
 
 class Smena(NamedTuple):
@@ -15,7 +16,9 @@ class Smena(NamedTuple):
     datum: date
     tyden: date  # pondělí týdne, do kterého směna patří
     nazev: str
-    pocet: int  # kolik lékařů má sloužit
+    poradi: int  # kolikátá je během dne, od nuly
+    pocet: int  # kolik lékařů musí sloužit nejméně
+    max: int  # a kolik jich smí být nejvíc
 
 
 class Zadani(NamedTuple):
@@ -44,8 +47,8 @@ def zkontroluj_hodnoty(kde, objekt, povolene):
             raise ValueError(f"{kde}: {klic!r} je prázdný seznam, takže by nic neurčoval")
         if klic not in SEZNAMY and isinstance(hodnota, list):
             raise ValueError(f"{kde}: {klic!r} nesmí být seznam")
-        if klic == "pocet" and (type(hodnota) is not int or hodnota < 0):
-            raise ValueError(f"{kde}: 'pocet' musí být celé nezáporné číslo")
+        if klic in CISLA and (type(hodnota) is not int or hodnota < CISLA[klic]):
+            raise ValueError(f"{kde}: {klic!r} musí být celé číslo, nejméně {CISLA[klic]}")
         if klic in povolene:
             hodnoty = hodnota if klic in SEZNAMY else [hodnota]
             for jedna in hodnoty:
@@ -53,23 +56,48 @@ def zkontroluj_hodnoty(kde, objekt, povolene):
                     raise ValueError(f"{kde}: neznámá hodnota {jedna!r} v {klic!r}")
 
 
+def preved_data(objekt):
+    """Vrátí kopii pravidla nebo směny, kde jsou data převedená z textu."""
+    objekt = dict(objekt)
+    if "od" in objekt:
+        objekt["od"] = date.fromisoformat(objekt["od"])
+    if "do" in objekt:
+        objekt["do"] = date.fromisoformat(objekt["do"])
+    if "krome" in objekt:
+        objekt["krome"] = [date.fromisoformat(den) for den in objekt["krome"]]
+    return objekt
+
+
 def vytvor_smeny(data):
     """Rozepíše směny na jednotlivé dny v pořadí, v jakém se budou obsazovat."""
     zacatek = date.fromisoformat(data["zacatek"])
+    nazvy = []  # názvy směn tak, jak jdou během dne za sebou
     smeny = []
     pouzite = []  # dvojice (datum, název), aby šla poznat směna zadaná dvakrát
-    for den in range(data["dny"]):
-        datum = zacatek + timedelta(days=den)
-        pondeli = datum - timedelta(days=datum.weekday())
-        for smena in data["smeny"]:
-            if "dny" in smena and DNY[datum.weekday()] not in smena["dny"]:
+    for popis in data["smeny"]:
+        popis = preved_data(popis)
+        nazev = popis["nazev"]
+        nejvic = popis.get("max", popis["pocet"])
+        if nejvic < popis["pocet"]:
+            raise ValueError(f"Směna {nazev!r}: 'max' nesmí být menší než 'pocet'")
+        if nazev not in nazvy:
+            nazvy.append(nazev)
+        pred = len(smeny)
+        for den in range(data["dny"]):
+            datum = zacatek + timedelta(days=den)
+            pondeli = datum - timedelta(days=datum.weekday())
+            smena = Smena(den, datum, pondeli, nazev, nazvy.index(nazev), popis["pocet"], nejvic)
+            if not tyka_se(popis, smena):
                 continue
-            if (datum, smena["nazev"]) in pouzite:
-                raise ValueError(f"Směna {smena['nazev']!r} je {datum} zadaná dvakrát")
-            pouzite.append((datum, smena["nazev"]))
-            smeny.append(Smena(den, datum, pondeli, smena["nazev"], smena["pocet"]))
+            if (datum, nazev) in pouzite:
+                raise ValueError(f"Směna {nazev!r} je {datum} zadaná dvakrát")
+            pouzite.append((datum, nazev))
+            smeny.append(smena)
+        if len(smeny) == pred:
+            raise ValueError(f"Směna {nazev!r} nepřipadá na žádný den, zkontroluj dny a data")
     if not smeny:
         raise ValueError("Zadání neobsahuje žádnou směnu")
+    smeny.sort(key=lambda smena: (smena.den, smena.poradi))
     return smeny
 
 
@@ -82,14 +110,7 @@ def nacti_pravidlo(pravidlo, povolene, smeny):
     zkontroluj_klice(f"Pravidlo {typ}", pravidlo, povinne | {"typ"}, nepovinne)
     zkontroluj_hodnoty(f"Pravidlo {typ}", pravidlo, povolene)
 
-    pravidlo = dict(pravidlo)  # kopie, aby se neměnila původní data
-    if "od" in pravidlo:
-        pravidlo["od"] = date.fromisoformat(pravidlo["od"])
-    if "do" in pravidlo:
-        pravidlo["do"] = date.fromisoformat(pravidlo["do"])
-    if "krome" in pravidlo:
-        pravidlo["krome"] = [date.fromisoformat(den) for den in pravidlo["krome"]]
-
+    pravidlo = preved_data(pravidlo)
     for smena in smeny:
         if tyka_se(pravidlo, smena):
             return pravidlo
@@ -113,7 +134,7 @@ def vytvor_zadani(data):
 
     nazvy = []
     for smena in data["smeny"]:
-        zkontroluj_klice("Směna", smena, {"nazev", "pocet"}, {"dny"})
+        zkontroluj_klice("Směna", smena, {"nazev", "pocet"}, {"max", "dny", "od", "do", "krome"})
         zkontroluj_hodnoty("Směna", smena, povolene)
         nazvy.append(smena["nazev"])
     for klic in ("smena", "po", "nesmi"):

@@ -1,6 +1,5 @@
 """Hledání přípustných rozpisů metodou backtracking."""
 
-import time
 from collections import Counter
 from itertools import combinations
 
@@ -43,33 +42,35 @@ def poradi_lekaru(zadani, rozpis):
     return sorted(zadani.lekari, key=lambda lekar: vytizeni[lekar])
 
 
-def obsad_dalsi_smenu(zadani, rozpis, kontroly):
-    """Vrací všechny přípustné rozpisy, které jsou o jednu směnu delší."""
+def obsad_dalsi_smenu(zadani, rozpis, kontroly, smi_pokracovat=None):
+    """Vrací všechny přípustné rozpisy, které jsou o jednu směnu delší.
+
+    Funkce smi_pokracovat se volá u každé zkoušené skupiny, i když se zrovna nic
+    nenachází. Pracovní proces v ní čeká při pauze a vrácením False hledání ukončí.
+    """
     smena = zadani.smeny[len(rozpis)]
-    for skupina in combinations(poradi_lekaru(zadani, rozpis), smena.pocet):
-        novy = rozpis + (skupina,)
-        if je_pripustny(zadani, novy, kontroly):
-            yield novy
+    lekari = poradi_lekaru(zadani, rozpis)
+    for pocet in range(smena.pocet, smena.max + 1):
+        for skupina in combinations(lekari, pocet):
+            if smi_pokracovat is not None and not smi_pokracovat():
+                return
+            novy = rozpis + (skupina,)
+            if je_pripustny(zadani, novy, kontroly):
+                yield novy
 
 
 def hledej(zadani, rozpis=(), kontroly=None, smi_pokracovat=None):
-    """Postupně vrací všechny přípustné rozpisy, které začínají daným rozpisem.
-
-    Funkce smi_pokracovat se volá po každém kroku, i když se zrovna nic nenachází.
-    Pracovní proces v ní čeká při pauze a vrácením False hledání ukončí.
-    """
+    """Postupně vrací všechny přípustné rozpisy, které začínají daným rozpisem."""
     if kontroly is None:  # jen první volání, rekurze už je dostane hotové
         kontroly = priprav_kontroly(zadani)
     if len(rozpis) == len(zadani.smeny):
         yield rozpis
         return
-    for novy in obsad_dalsi_smenu(zadani, rozpis, kontroly):
-        if smi_pokracovat is not None and not smi_pokracovat():
-            return
+    for novy in obsad_dalsi_smenu(zadani, rozpis, kontroly, smi_pokracovat):
         yield from hledej(zadani, novy, kontroly, smi_pokracovat)
 
 
-def rozdel_praci(zadani, kolik):
+def rozdel_praci(zadani, kolik, smi_pokracovat=None):
     """Vrátí aspoň tolik různých začátků rozpisu, pokud jich tolik existuje.
 
     Každý rozpis má právě jeden začátek dané délky. Když každý začátek zpracuje
@@ -82,30 +83,6 @@ def rozdel_praci(zadani, kolik):
             break
         delsi = []
         for zacatek in zacatky:
-            delsi.extend(obsad_dalsi_smenu(zadani, zacatek, kontroly))
+            delsi.extend(obsad_dalsi_smenu(zadani, zacatek, kontroly, smi_pokracovat))
         zacatky = delsi
     return zacatky
-
-
-def neobsaditelne_dny(zadani, nejdele=1):
-    """Dny, které nejdou obsadit ani samy o sobě. Stačí jeden a rozpis neexistuje.
-
-    Pravidlo "nejmene" se vynechává, protože se dá splnit i v jiných dnech.
-    Kontrola trvá přibližně nejvýš daný počet sekund. Co se nestihne prokázat, to se nehlásí.
-    """
-    konec = time.monotonic() + nejdele
-
-    def je_cas():
-        return time.monotonic() < konec
-
-    pravidla = [pravidlo for pravidlo in zadani.pravidla if pravidlo["typ"] != "nejmene"]
-    dny = []
-    for datum in sorted({smena.datum for smena in zadani.smeny}):
-        smeny = [smena for smena in zadani.smeny if smena.datum == datum]
-        jeden_den = zadani._replace(smeny=smeny, pravidla=pravidla)
-        nalezeny = next(hledej(jeden_den, smi_pokracovat=je_cas), None)
-        if not je_cas():
-            break  # hledání skončilo předčasně, takže nic nedokazuje
-        if nalezeny is None:
-            dny.append(datum)
-    return dny

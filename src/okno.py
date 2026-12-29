@@ -8,8 +8,8 @@ from collections import Counter
 from tkinter import filedialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
-from hledani import neobsaditelne_dny
 from historie import BEZ_KONCE, Historie
+from kontrola import proc_neexistuje, varovani
 from log import LOGY, seznam_vypoctu
 from nacteni import precti_text
 from pravidla import DNY
@@ -36,6 +36,8 @@ VZORY = {
     "Nejvýš služeb": '{"typ": "nejvyse", "lekari": ["JMÉNO"], "pocet": 3, "obdobi": "týden"}',
     "Nejméně služeb": '{"typ": "nejmene", "lekari": ["JMÉNO"], "pocet": 2, "obdobi": "týden"}',
     "Po směně nesmí": '{"typ": "navaznost", "po": "noční", "nesmi": "denní"}',
+    "Po směně volno": '{"typ": "navaznost", "po": "noční", "dnu": 2}',
+    "Nejvýš nočních za sebou": '{"typ": "dny_za_sebou", "pocet": 3, "smena": "noční"}',
     "Nejvýš dnů za sebou": '{"typ": "dny_za_sebou", "lekari": ["JMÉNO"], "pocet": 3}',
     "Kvalifikace na směně": '{"typ": "kvalifikace", "kvalifikace": "NÁZEV", "pocet": 1}',
     "Nesmí spolu": '{"typ": "nesmi_spolu", "lekari": ["JMÉNO", "JMÉNO"]}',
@@ -154,6 +156,9 @@ class Okno:
         ttk.Label(lista, textvariable=self.popis_rozpisu).pack(side="left")
         self.soucty = tk.StringVar()
         ttk.Label(rodic, textvariable=self.soucty, wraplength=580).pack(side="bottom", fill="x")
+        self.varovani = tk.StringVar()
+        popisek = ttk.Label(rodic, textvariable=self.varovani, foreground="#b06000", wraplength=580)
+        popisek.pack(side="bottom", fill="x")
         self.tabulka_rozpisu = vytvor_tabulku(rodic, 10)
 
     # --- zadání ---
@@ -219,10 +224,9 @@ class Okno:
         self.vypocet = novy
         self.poradi = 0
         self.zprava.set("")
-        dny = neobsaditelne_dny(zadani)
-        if dny:
-            popis = ", ".join(f"{DNY[datum.weekday()]} {datum:%d.%m.%Y}" for datum in dny)
-            self.zprava.set(f"Přípustný rozpis neexistuje. Nejde obsadit: {popis}")
+        duvod = proc_neexistuje(zadani)
+        if duvod is not None:
+            self.zprava.set(f"Přípustný rozpis neexistuje. {duvod}")
         else:
             try:
                 self.vypocet.start()
@@ -299,9 +303,9 @@ class Okno:
             popis = "Hotovo, přípustný rozpis neexistuje"
         self.stav.set(
             f"{popis}. Čas {vypocet.cas():.1f} s, nalezeno {nalezeno}, "
-            f"úkoly {vypocet.hotovych_ukolu()} z {vypocet.pocet_ukolu}"
+            f"úkoly {vypocet.hotovych_ukolu()} z {vypocet.pocet_ukolu or '?'}"
         )
-        self.postup.configure(maximum=max(1, vypocet.pocet_ukolu), value=vypocet.hotovych_ukolu())
+        self.postup.configure(maximum=vypocet.pocet_ukolu or 1, value=vypocet.hotovych_ukolu())
         tabulka = self.tabulka_procesu
         radky = vypocet.prehled()
         if len(tabulka.get_children()) != len(radky):
@@ -321,6 +325,7 @@ class Okno:
         tabulka = self.tabulka_rozpisu
         vyprazdni(tabulka)
         self.soucty.set("")
+        self.varovani.set("")
         if not rozpisy:
             return
         smeny = self.vypocet.zadani.smeny
@@ -336,3 +341,6 @@ class Okno:
         pocty = Counter(lekar for skupina in rozpis for lekar in skupina)
         soucty = [f"{lekar} {pocty[lekar]}" for lekar in self.vypocet.zadani.lekari]
         self.soucty.set("Počet služeb: " + ", ".join(soucty))
+        text = varovani(self.vypocet.zadani, rozpis)
+        if text:
+            self.varovani.set(f"Pozor, {text}")

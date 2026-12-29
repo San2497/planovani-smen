@@ -15,7 +15,8 @@ from pathlib import Path
 KOREN = Path(__file__).parent.parent
 sys.path.insert(0, str(KOREN / "src"))
 
-from hledani import hledej, neobsaditelne_dny
+from hledani import hledej
+from kontrola import neobsaditelne_dny
 from nacteni import nacti, vytvor_zadani
 
 DATA = KOREN / "data"

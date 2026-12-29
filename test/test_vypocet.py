@@ -10,7 +10,7 @@ KOREN = Path(__file__).parent.parent
 sys.path.insert(0, str(KOREN / "src"))
 
 from hledani import hledej, rozdel_praci
-from nacteni import nacti
+from nacteni import nacti, vytvor_zadani
 from vypocet import MAX_ULOZENYCH, Vypocet
 
 PROCESY = 4
@@ -135,6 +135,25 @@ class TestVypocet(unittest.TestCase):
         vypocet.pracovnici[0].kill()
         self.dobehni(vypocet)
         self.assertEqual(vypocet.stav, "chyba")
+
+    def test_velka_nemocnice_nezdrzi_start_ani_konec(self):
+        """Už první směna má 593 775 možností, rozdělení práce tedy trvá několik sekund."""
+        zadani = vytvor_zadani({
+            "nazev": "velká", "zacatek": "2027-02-01", "dny": 7,
+            "lekari": {f"L{i}": [] for i in range(30)},
+            "smeny": [{"nazev": "denní", "pocet": 6}, {"nazev": "noční", "pocet": 5}],
+            "pravidla": [{"typ": "nejvyse", "pocet": 1, "obdobi": "den"}],
+        })
+        vypocet = self.vytvor(zadani)
+        zacatek = time.monotonic()
+        vypocet.start()
+        self.assertIsNone(vypocet.pocet_ukolu)  # ještě se rozděluje
+        self.assertLess(time.monotonic() - zacatek, 1)
+        time.sleep(0.5)
+        zacatek = time.monotonic()
+        vypocet.ukonci()
+        self.assertLess(time.monotonic() - zacatek, 1.5)
+        self.assertFalse(vypocet.vlakno.is_alive())
 
     def test_dva_vypocty_najednou_se_neovlivni(self):
         prvni = self.vytvor(nacti_ukazku("vu3"), limit=10)
