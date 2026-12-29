@@ -1,0 +1,29 @@
+{
+  "nazev": "VU3 - Kvalifikace a vztahy mezi lékaři",
+  "zacatek": "2027-01-04",
+  "dny": 7,
+  "lekari": {
+    "Adam": ["chirurgie"],
+    "Barbora": ["chirurgie"],
+    "Cyril": ["chirurgie"],
+    "David": [],
+    "Eva": [],
+    "Filip": [],
+    "Gabriela": ["chirurgie", "intenzivní medicína"],
+    "Hana": ["anesteziologie"]
+  },
+  "smeny": [
+    {"nazev": "denní", "pocet": 2},
+    {"nazev": "noční", "pocet": 2}
+  ],
+  "pravidla": [
+    {"typ": "nejvyse", "pocet": 1, "obdobi": "den"},
+    {"typ": "kvalifikace", "kvalifikace": "chirurgie", "pocet": 1},
+    {"typ": "jen_s", "lekari": ["David"], "s": ["Adam", "Gabriela"]},
+    {"typ": "nesmi_spolu", "lekari": ["Barbora", "Cyril"]},
+    {"typ": "zakaz", "lekari": ["Eva"], "dny": ["út", "čt"]},
+    {"typ": "zakaz", "lekari": ["Filip"], "dny": ["so", "ne"]},
+    {"typ": "navaznost", "lekari": ["Gabriela"], "po": "noční", "nesmi": "noční"},
+    {"typ": "zakaz", "lekari": ["Hana"], "smena": "noční"}
+  ]
+}

@@ -1,0 +1,192 @@
+"""Testy okna. Mačkají skutečná tlačítka, jen místo myši voláním invoke()."""
+
+import json
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+KOREN = Path(__file__).parent.parent
+sys.path.insert(0, str(KOREN / "src"))
+
+from log import HLAVNI, Log, nova_slozka
+from okno import VZORY, Okno
+from pravidla import PRAVIDLA
+
+
+class TestOkno(unittest.TestCase):
+    def otevri(self, ukazka, procesy=3):
+        self.zavreno = False
+        logy = tempfile.TemporaryDirectory()
+        self.addCleanup(logy.cleanup)
+        self.okno = Okno(KOREN / "data" / f"{ukazka}.json", logy.name)
+        self.okno.procesy.set(str(procesy))
+        self.addCleanup(self.zavri)
+        return self.okno
+
+    def zavri(self):
+        if not self.zavreno:
+            self.okno.ukonci()
+
+    def cekej(self, podminka, nejdele=20):
+        konec = time.monotonic() + nejdele
+        while not podminka():
+            self.assertLess(time.monotonic(), konec, self.okno.stav.get() + self.okno.zprava.get())
+            self.okno.okno.update()
+            time.sleep(0.005)
+
+    def stiskni(self, nazev):
+        self.assertEqual(str(self.okno.tlacitka[nazev]["state"]), "normal", nazev)
+        self.okno.tlacitka[nazev].invoke()
+
+    def povolena(self):
+        return {n for n, t in self.okno.tlacitka.items() if str(t["state"]) == "normal"}
+
+    def pridej_pravidlo(self, pravidlo):
+        data = json.loads(self.okno.editor.get("1.0", "end"))
+        data["pravidla"].append(pravidlo)
+        self.okno.editor.delete("1.0", "end")
+        self.okno.editor.insert("1.0", json.dumps(data, ensure_ascii=False, indent=2))
+
+    def test_vo1_od_startu_po_vysledek(self):
+        o = self.otevri("vo1")
+        self.cekej(lambda: o.stav.get().startswith("Připraveno"))
+        self.assertIsNone(o.vypocet)  # samo se nic nespustilo
+        self.assertEqual(self.povolena(), {"Start", "Ukončit aplikaci"})
+        self.stiskni("Start")
+        self.cekej(lambda: o.vypocet.stav == "hotovo")
+        self.assertIn("nalezeno 4", o.stav.get())
+        self.assertEqual(o.popis_rozpisu.get(), "Rozpis 1 z 4 uložených")
+        radky = [o.tabulka_rozpisu.item(i, "values") for i in o.tabulka_rozpisu.get_children()]
+        self.assertEqual([radek[0] for radek in radky], ["po 04.01.2027", "út 05.01.2027"])
+        for _ in range(9):
+            o.listuj(1)  # za poslední rozpis se nedostane
+        self.assertEqual(o.popis_rozpisu.get(), "Rozpis 4 z 4 uložených")
+        self.assertEqual(self.povolena(), {"Start", "Restart", "Ukončit aplikaci"})
+
+    def test_pauza_resume_a_zmena_pravidel_restartem(self):
+        o = self.otevri("vu3")
+        self.stiskni("Start")
+        self.cekej(lambda: o.vypocet.nalezeno() > 0)
+        self.assertEqual(self.povolena(), {"Pauza", "Restart", "Ukončit aplikaci"})
+        self.stiskni("Pauza")
+        self.assertEqual(self.povolena(), {"Resume", "Restart", "Ukončit aplikaci"})
+        self.stiskni("Resume")
+        stary = o.vypocet
+        self.pridej_pravidlo({"typ": "zakaz", "lekari": ["Adam"]})
+        self.stiskni("Restart")
+        self.assertFalse(stary.nekdo_bezi())
+        self.cekej(lambda: o.vypocet.rozpisy)
+        self.assertNotIn("Adam", {lekar for skupina in o.vypocet.rozpisy[0] for lekar in skupina})
+        self.assertIn("Adam 0", o.soucty.get())
+
+    def test_chyba_v_zadani_nezastavi_bezici_vypocet(self):
+        o = self.otevri("vu3")
+        self.stiskni("Start")
+        bezici = o.vypocet
+        for text in ('{"nazev": 1,,}', "[]", '{"nazev": "x"}', ""):
+            with self.subTest(text=text):
+                o.editor.delete("1.0", "end")
+                o.editor.insert("1.0", text)
+                self.stiskni("Restart")
+                self.assertTrue(o.zprava.get())
+                self.assertIs(o.vypocet, bezici)
+                self.assertEqual(bezici.stav, "běží")
+
+    def test_spatny_typ_a_nastaveni(self):
+        o = self.otevri("vo1")
+        o.rezim.set("limit")
+        o.limit.set("deset")
+        self.stiskni("Start")
+        self.assertIn("LIMIT", o.zprava.get())
+        o.limit.set("2")
+        spravne = o.editor.get("1.0", "end")
+        o.editor.delete("1.0", "end")
+        o.editor.insert("1.0", spravne.replace('"dny": 2', '"dny": "2"'))
+        self.stiskni("Start")
+        self.assertIn("špatný typ", o.zprava.get())
+        o.editor.delete("1.0", "end")
+        o.editor.insert("1.0", spravne)
+        self.stiskni("Start")
+        self.cekej(lambda: o.vypocet.stav == "limit")
+        self.assertEqual((o.vypocet.nalezeno(), o.zprava.get()), (2, ""))
+
+    def test_r5x_rekne_ktery_den(self):
+        o = self.otevri("r5x")
+        self.stiskni("Start")
+        self.assertIn("pá 08.01.2027", o.zprava.get())
+        self.assertFalse(o.vypocet.nekdo_bezi())
+
+    def test_ukonceni_zavre_okno_i_procesy(self):
+        o = self.otevri("vu3")
+        self.stiskni("Start")
+        self.cekej(lambda: o.vypocet.nalezeno() > 0)
+        self.stiskni("Ukončit aplikaci")
+        self.zavreno = True
+        self.assertFalse(o.vypocet.nekdo_bezi())
+
+    def test_historie_ukaze_vypocet_i_jednotlivy_proces(self):
+        o = self.otevri("vo1")
+        self.stiskni("Start")
+        self.cekej(lambda: o.vypocet.stav == "hotovo")
+        o.ukaz_historii()
+        h = o.historie
+        self.assertEqual(h.tabulka_vypoctu.item("0", "values")[2:], ("hotovo", "4"))
+        h.tabulka_vypoctu.selection_set("0")
+        self.cekej(lambda: h.tabulka_procesu.get_children())
+        self.assertEqual(h.tabulka_procesu.get_children()[0], "hlavní")
+        self.assertEqual(len(h.tabulka_procesu.get_children()), 4)
+        h.tabulka_procesu.selection_set("proces 02")
+        radky = h.tabulka_zaznamu
+        self.cekej(lambda: {radky.item(i, "values")[1] for i in radky.get_children()} == {"proces 02"})
+
+    def test_po_padu_okno_upozorni(self):
+        with tempfile.TemporaryDirectory() as logy:
+            log = Log(nova_slozka(logy), HLAVNI)
+            log.zapis("start", nazev="spadlý")
+            log.zavri()
+            okno = Okno(KOREN / "data" / "vo1.json", logy)
+            zprava = okno.zprava.get()
+            okno.ukonci()
+        self.assertIn("bez záznamu o konci", zprava)
+
+    def test_ulozeni_a_otevreni_souboru(self):
+        """Dialog pro výběr souboru je nahrazený, zbytek je skutečný."""
+        o = self.otevri("vu3")
+        text = o.editor.get("1.0", "end-1c")
+        with tempfile.TemporaryDirectory() as slozka:
+            cesta = str(Path(slozka) / "moje zadání.json")
+            with patch("okno.filedialog.asksaveasfilename", return_value=cesta):
+                o.uloz()
+            o.editor.delete("1.0", "end")
+            with patch("okno.filedialog.askopenfilename", return_value=cesta):
+                o.otevri()
+            self.assertEqual(o.editor.get("1.0", "end-1c"), text)
+            with patch("okno.filedialog.askopenfilename", return_value=cesta + ".neni"):
+                o.otevri()
+        self.assertIn("nejde otevřít", o.zprava.get())
+        self.assertEqual(o.editor.get("1.0", "end-1c"), text)  # původní text zůstal
+
+    def test_kdyz_nejde_zalozit_log_okno_to_rekne(self):
+        o = self.otevri("vo1")
+        o.logy = KOREN / "README.md"  # soubor místo složky
+        self.stiskni("Start")
+        self.assertIn("Nejde založit log", o.zprava.get())
+        self.assertEqual(o.vypocet.stav, "připraven")
+
+    def test_vzory_odpovidaji_pravidlum(self):
+        typy = set()
+        for vzor in VZORY.values():
+            pravidlo = json.loads(vzor)
+            typy.add(pravidlo.pop("typ"))
+        self.assertEqual(typy, set(PRAVIDLA))
+        for vzor in VZORY.values():
+            pravidlo = json.loads(vzor)
+            funkce, povinne, nepovinne = PRAVIDLA[pravidlo.pop("typ")]
+            self.assertTrue(povinne <= pravidlo.keys() <= povinne | nepovinne)
+
+
+if __name__ == "__main__":
+    unittest.main()

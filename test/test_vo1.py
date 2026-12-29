@@ -10,7 +10,7 @@ KOREN = Path(__file__).parent.parent
 sys.path.insert(0, str(KOREN / "src"))
 
 from hledani import hledej
-from nacteni import nacti, zkontroluj
+from nacteni import nacti, vytvor_zadani
 
 VO1 = KOREN / "data" / "vo1.json"
 PO_NOCNI = {"typ": "navaznost", "po": "noční", "nesmi": "denní"}
@@ -31,19 +31,27 @@ class TestVO1(unittest.TestCase):
         zadani = nacti(VO1)
         zadani.pravidla.append(PO_NOCNI)
         a, b = ("Adam",), ("Barbora",)
-        self.assertEqual(list(hledej(zadani)), [(a, b, a, b), (b, a, b, a)])
+        self.assertEqual(sorted(hledej(zadani)), [(a, b, a, b), (b, a, b, a)])
 
     def test_chybna_pravidla_se_odmitnou(self):
         chybna = [
-            {"typ": "max_za_dne", "max": 1},
-            {"typ": "max_za_den", "maximum": 1},
+            {"typ": "nejvic", "pocet": 1, "obdobi": "den"},  # neznámý typ
+            {"typ": "nejvyse", "max": 1, "obdobi": "den"},  # špatný klíč
+            {"typ": "nejvyse", "pocet": "1", "obdobi": "den"},  # text místo čísla
+            {"typ": "nejvyse", "pocet": 1, "obdobi": "mesic"},
             {"typ": "navaznost", "po": "nocni", "nesmi": "denní"},
+            {"typ": "zakaz", "lekari": ["Adma"]},
+            {"typ": "zakaz", "lekari": "Adam"},  # chybí seznam
+            {"typ": "zakaz", "lekari": []},
+            {"typ": "zakaz", "lekari": ["Adam"], "dny": ["ut"]},
+            {"typ": "zakaz", "lekari": ["Adam"], "od": "2027-02-01"},  # mimo období
+            {"typ": "kvalifikace", "kvalifikace": "chirurgie", "pocet": 1},  # nikdo ji nemá
         ]
         for pravidlo in chybna:
             data = json.loads(VO1.read_text(encoding="utf-8"))
             data["pravidla"] = [pravidlo]
             with self.subTest(pravidlo=pravidlo), self.assertRaises(ValueError):
-                zkontroluj(data)
+                vytvor_zadani(data)
 
 
 if __name__ == "__main__":

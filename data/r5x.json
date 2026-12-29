@@ -1,0 +1,15 @@
+{
+  "nazev": "R5X - Nedostatek personálu",
+  "zacatek": "2027-01-04",
+  "dny": 7,
+  "lekari": {"Adam": [], "Barbora": [], "Cyril": [], "David": [], "Eva": [], "Filip": []},
+  "smeny": [
+    {"nazev": "denní", "pocet": 2},
+    {"nazev": "noční", "pocet": 2}
+  ],
+  "pravidla": [
+    {"typ": "nejvyse", "pocet": 1, "obdobi": "den"},
+    {"typ": "zakaz", "lekari": ["Adam", "Barbora", "Cyril"], "dny": ["pá"]},
+    {"typ": "zakaz", "lekari": ["David"], "dny": ["pá"]}
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "nazev": "VT2 - Individuální dostupnost lékařů",
+  "zacatek": "2027-01-04",
+  "dny": 7,
+  "lekari": {"Adam": [], "Barbora": [], "Cyril": [], "David": [], "Eva": []},
+  "smeny": [
+    {"nazev": "denní", "pocet": 1},
+    {"nazev": "noční", "pocet": 1}
+  ],
+  "pravidla": [
+    {"typ": "nejvyse", "pocet": 1, "obdobi": "den"},
+    {"typ": "navaznost", "po": "noční", "nesmi": "denní"},
+    {"typ": "zakaz", "lekari": ["Adam"], "dny": ["po", "st"]},
+    {"typ": "zakaz", "lekari": ["Barbora"], "dny": ["so", "ne"]},
+    {"typ": "zakaz", "lekari": ["Cyril"], "smena": "denní"},
+    {"typ": "nejmene", "lekari": ["David"], "pocet": 2, "obdobi": "týden"},
+    {"typ": "nejvyse", "lekari": ["Eva"], "pocet": 3, "obdobi": "týden"}
+  ]
+}

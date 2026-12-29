@@ -11,6 +11,6 @@
     {"nazev": "noční", "pocet": 1}
   ],
   "pravidla": [
-    {"typ": "max_za_den", "max": 1}
+    {"typ": "nejvyse", "pocet": 1, "obdobi": "den"}
   ]
 }

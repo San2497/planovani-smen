@@ -1,30 +1,15 @@
-"""Dočasné spuštění z příkazové řádky: python src/main.py data/vo1.json"""
+"""Spuštění aplikace: python src/main.py [zadani.json]"""
 
 import sys
+from pathlib import Path
 
-from hledani import hledej
-from nacteni import nacti
-
-DNY = ["po", "út", "st", "čt", "pá", "so", "ne"]
+UKAZKA = Path(__file__).parent.parent / "data" / "vo1.json"
 
 
-def main():
-    if len(sys.argv) != 2:
-        sys.exit("Použití: python src/main.py <zadani.json>")
-    try:
-        zadani = nacti(sys.argv[1])
-    except (OSError, ValueError) as chyba:
-        sys.exit(f"Zadání nejde načíst: {chyba}")
-
-    print(zadani.nazev)
-    pocet = 0
-    for rozpis in hledej(zadani):
-        pocet += 1
-        print(f"\nRozpis {pocet}")
-        for smena, skupina in zip(zadani.smeny, rozpis):
-            print(f"  {DNY[smena.datum.weekday()]} {smena.datum} {smena.nazev}: {', '.join(skupina)}")
-    print(f"\nPočet přípustných rozpisů: {pocet}")
-
-
+# Podmínka je nutná: každý pracovní proces si tento soubor na Windows načte znovu
+# a bez ní by otevřel další okno. Proto se i okno importuje až uvnitř.
 if __name__ == "__main__":
-    main()
+    from okno import Okno
+
+    cesta = sys.argv[1] if len(sys.argv) > 1 else UKAZKA
+    Okno(cesta).spust()
