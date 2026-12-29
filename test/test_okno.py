@@ -194,6 +194,37 @@ class TestOkno(unittest.TestCase):
         self.assertIn("nejde otevřít", o.zprava.get())
         self.assertEqual(o.editor.get("1.0", "end-1c"), text)  # původní text zůstal
 
+    def test_zaskoky_po_kliknuti_na_den(self):
+        o = self.otevri("o4v")
+        o.rezim.set("limit")
+        o.limit.set("2")
+        self.stiskni("Start")
+        self.cekej(lambda: o.vypocet.stav == "limit" and o.tabulka_rozpisu.get_children())
+        self.assertIn("Klikni na den", o.zaskoky.get())
+        o.tabulka_rozpisu.selection_set("2027-01-04")
+        self.cekej(lambda: o.zaskoky.get().startswith("Záskoky 04.01."))
+        self.assertEqual(len(o.zaskoky.get().splitlines()), 6)  # nadpis, 3 denní a 2 noční lékaři
+        o.listuj(1)
+        self.okno.okno.update()
+        self.assertIn("Klikni na den", o.zaskoky.get())  # u jiného rozpisu staré záskoky neplatí
+
+    def test_ulozeni_do_csv(self):
+        o = self.otevri("vo1")
+        o.uloz_rozpis()
+        self.assertIn("Zatím není", o.zprava.get())
+        self.stiskni("Start")
+        self.cekej(lambda: o.tabulka_rozpisu.get_children())
+        with tempfile.TemporaryDirectory() as slozka:
+            cesta = Path(slozka) / "rozpis.csv"
+            with patch("okno.filedialog.asksaveasfilename", return_value=str(cesta)):
+                o.uloz_rozpis()
+            radky = cesta.read_text(encoding="utf-8-sig").splitlines()
+            with patch("okno.filedialog.asksaveasfilename", return_value=slozka):  # složka místo souboru
+                o.uloz_rozpis()
+        zobrazene = [o.tabulka_rozpisu.item(i, "values") for i in o.tabulka_rozpisu.get_children()]
+        self.assertEqual(radky, ["Den;denní;noční"] + [";".join(radek) for radek in zobrazene])
+        self.assertIn("nejde uložit", o.zprava.get())
+
     def test_kdyz_nejde_zalozit_log_okno_to_rekne(self):
         o = self.otevri("vo1")
         o.logy = KOREN / "README.md"  # soubor místo složky

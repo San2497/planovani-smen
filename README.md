@@ -6,7 +6,7 @@
 
 Potřebuješ jen Python s knihovnou `tkinter`, která je součástí běžné instalace na Windows. Vyvíjeno a testováno na Pythonu 3.12 ve Windows 11. Nic dalšího se neinstaluje.
 
-Ve složce projektu spusť:
+Dvakrát klikni na soubor `bin/spustit.bat`, nebo ve složce projektu spusť:
 
 ```powershell
 python src/main.py
@@ -26,8 +26,10 @@ python src/main.py data/vu3.json
 4. **Pauza** a **Resume** výpočet zastaví a obnoví.
 5. Když změníš zadání nebo nastavení, stiskni **Restart**.
 6. Nalezenými rozpisy se listuje šipkami. Oranžové upozornění znamená, že rozpis pravidla splňuje, ale někdo má málo odpočinku nebo přes 48 hodin týdně.
-7. **Historie** ukáže, co dělaly jednotlivé procesy, i když program spadl.
-8. **Ukončit aplikaci** ihned zastaví všechny procesy a zavře okno. Neuložené zadání se ztratí.
+7. Po kliknutí na den v tabulce rozpisu se pod ní ukážou **záskoky**: kdo může nahradit kterého lékaře, aniž by se porušilo pravidlo nebo změnil zbytek rozpisu.
+8. **Uložit do CSV…** uloží zobrazený rozpis jako tabulku pro Excel.
+9. **Historie** ukáže, co dělaly jednotlivé procesy, i když program spadl.
+10. **Ukončit aplikaci** ihned zastaví všechny procesy a zavře okno. Neuložené zadání se ztratí.
 
 ## Testy
 
@@ -41,6 +43,7 @@ Trvají asi 40 sekund a krátce při nich blikají okna. Výpis `TypeError` je s
 
 | Složka | Obsah |
 |---|---|
+| `bin` | Spuštění dvojklikem |
 | `src` | Zdrojové kódy |
 | `test` | Testy |
 | `data` | Ukázková zadání |

@@ -5,6 +5,7 @@ import os
 import tkinter as tk
 import traceback
 from collections import Counter
+from datetime import date
 from tkinter import filedialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
@@ -12,12 +13,13 @@ from historie import BEZ_KONCE, Historie
 from kontrola import proc_neexistuje, varovani
 from log import LOGY, seznam_vypoctu
 from nacteni import precti_text
-from pravidla import DNY
+from rozpis import tabulka_po_dnech, uloz_csv, zaskoky
 from tabulka import nastav_sloupce, vyprazdni, vytvor_tabulku
 from vypocet import Vypocet
 
 OBNOVENI = 100  # po kolika milisekundách se okno podívá na stav výpočtu
 SOUBORY = [("Zadání JSON", "*.json")]
+NAPOVEDA_ZASKOKU = "Klikni na den a uvidíš, kdo může za koho zaskočit."
 
 POPIS_STAVU = {
     "připraven": "Připraveno, výpočet začne až po stisku Start",
@@ -154,12 +156,16 @@ class Okno:
         ttk.Button(lista, text="▶", width=3, command=lambda: self.listuj(1)).pack(side="left", padx=4)
         self.popis_rozpisu = tk.StringVar()
         ttk.Label(lista, textvariable=self.popis_rozpisu).pack(side="left")
+        ttk.Button(lista, text="Uložit do CSV…", command=self.uloz_rozpis).pack(side="right")
         self.soucty = tk.StringVar()
         ttk.Label(rodic, textvariable=self.soucty, wraplength=580).pack(side="bottom", fill="x")
+        self.zaskoky = tk.StringVar()
+        ttk.Label(rodic, textvariable=self.zaskoky, wraplength=580).pack(side="bottom", fill="x")
         self.varovani = tk.StringVar()
         popisek = ttk.Label(rodic, textvariable=self.varovani, foreground="#b06000", wraplength=580)
         popisek.pack(side="bottom", fill="x")
         self.tabulka_rozpisu = vytvor_tabulku(rodic, 10)
+        self.tabulka_rozpisu.bind("<<TreeviewSelect>>", self.ukaz_zaskoky)
 
     # --- zadání ---
 
@@ -188,6 +194,19 @@ class Okno:
                 soubor.write(self.editor.get("1.0", "end-1c"))
         except OSError as chyba:
             self.zprava.set(f"Soubor nejde uložit: {chyba}")
+
+    def uloz_rozpis(self):
+        """Uloží právě zobrazený rozpis jako tabulku pro Excel."""
+        if self.vypocet is None or not self.vypocet.rozpisy:
+            self.zprava.set("Zatím není žádný rozpis, který by šel uložit")
+            return
+        cesta = filedialog.asksaveasfilename(filetypes=[("Tabulka CSV", "*.csv")], defaultextension=".csv")
+        if not cesta:
+            return
+        try:
+            uloz_csv(cesta, self.vypocet.zadani, self.vypocet.rozpisy[self.poradi])
+        except OSError as chyba:
+            self.zprava.set(f"Rozpis nejde uložit, nemáš soubor otevřený v Excelu? {chyba}")
 
     def vloz(self, vzor):
         self.editor.insert("insert", vzor)
@@ -326,21 +345,29 @@ class Okno:
         vyprazdni(tabulka)
         self.soucty.set("")
         self.varovani.set("")
+        self.zaskoky.set("")
         if not rozpisy:
             return
-        smeny = self.vypocet.zadani.smeny
         rozpis = rozpisy[self.poradi]
-        nazvy = list(dict.fromkeys(smena.nazev for smena in smeny))  # bez opakování, v pořadí
-        nastav_sloupce(tabulka, ["Den"] + nazvy)
-        dny = {}  # datum -> {název směny: kdo slouží}
-        for smena, skupina in zip(smeny, rozpis):
-            dny.setdefault(smena.datum, {})[smena.nazev] = ", ".join(sorted(skupina))
-        for datum, obsazeni in dny.items():
-            den = f"{DNY[datum.weekday()]} {datum:%d.%m.%Y}"
-            tabulka.insert("", "end", values=[den] + [obsazeni.get(nazev, "—") for nazev in nazvy])
+        sloupce, radky = tabulka_po_dnech(self.vypocet.zadani, rozpis)
+        nastav_sloupce(tabulka, sloupce)
+        for datum, hodnoty in radky.items():
+            tabulka.insert("", "end", iid=datum.isoformat(), values=hodnoty)
+        self.zaskoky.set(NAPOVEDA_ZASKOKU)
         pocty = Counter(lekar for skupina in rozpis for lekar in skupina)
         soucty = [f"{lekar} {pocty[lekar]}" for lekar in self.vypocet.zadani.lekari]
         self.soucty.set("Počet služeb: " + ", ".join(soucty))
         text = varovani(self.vypocet.zadani, rozpis)
         if text:
             self.varovani.set(f"Pozor, {text}")
+
+    def ukaz_zaskoky(self, udalost):
+        """Po kliknutí na den vypíše, kdo může nahradit koho."""
+        vybrane = self.tabulka_rozpisu.selection()
+        if not vybrane:  # výběr zmizel, protože se zobrazil jiný rozpis
+            return
+        datum = date.fromisoformat(vybrane[0])
+        texty = []
+        for smena, chybi, nahradnici in zaskoky(self.vypocet.zadani, self.vypocet.rozpisy[self.poradi], datum):
+            texty.append(f"{smena}: {chybi} → {', '.join(nahradnici) or 'nikdo'}")
+        self.zaskoky.set(f"Záskoky {datum:%d.%m.}\n" + "\n".join(texty))

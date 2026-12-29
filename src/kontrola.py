@@ -76,44 +76,13 @@ def nedostatek_lekaru(zadani):
     """Najde týden nebo celé období, kde lékaři dohromady nestačí. Vrátí popis, nebo None."""
     for obdobi in ("týden", "vše"):
         for smeny in rozdel_na_obdobi(zadani.smeny, obdobi).values():
-            # Každá potřeba: popis, kterých směn se týká, kdo ji může plnit, kolik služeb chybí
-            potreby = [("celkem", smeny, zadani.lekari, sum(smena.pocet for smena in smeny))]
-            for nazev in {smena.nazev for smena in smeny}:
-                stejne = [smena for smena in smeny if smena.nazev == nazev]
-                pocet = sum(smena.pocet for smena in stejne)
-                potreby.append((f"na směnu {nazev}", stejne, zadani.lekari, pocet))
-            for pravidlo in zadani.pravidla:
-                if pravidlo["typ"] == "kvalifikace":
-                    nazev = pravidlo["kvalifikace"]
-                    maji = [lekar for lekar in zadani.lekari if nazev in zadani.lekari[lekar]]
-                    jeho = [smena for smena in smeny if tyka_se(pravidlo, smena)]
-                    potreby.append((f"s kvalifikací {nazev}", jeho, maji, pravidlo["pocet"] * len(jeho)))
-            for popis, jeho, lekari, potreba in potreby:
-                kapacita = sum(nejvic_sluzeb(zadani, lekar, jeho) for lekar in lekari)
-                if kapacita < potreba:
-                    return (
-                        f"Od {smeny[0].datum:%d.%m.} do {smeny[-1].datum:%d.%m.} je {popis} potřeba "
-                        f"{potreba} služeb, ale lékaři jich smějí mít nejvýš {kapacita}"
-                    )
-    return None
-
-
-def nesplnitelne_minimum(zadani):
-    """Najde pravidlo "nejmene", které nejde splnit. Vrátí popis, nebo None."""
-    for pravidlo in zadani.pravidla:
-        if pravidlo["typ"] != "nejmene":
-            continue
-        jeho = [smena for smena in zadani.smeny if tyka_se(pravidlo, smena)]
-        lekari = [lekar for lekar in zadani.lekari if plati_pro(pravidlo, lekar)]
-        for smeny in rozdel_na_obdobi(jeho, pravidlo["obdobi"]).values():
-            kdy = f"Od {smeny[0].datum:%d.%m.} do {smeny[-1].datum:%d.%m.}"
-            for lekar in lekari:
-                muze = nejvic_sluzeb(zadani, lekar, smeny)
-                if muze < pravidlo["pocet"]:
-                    return f"{kdy} má mít {lekar} aspoň {pravidlo['pocet']} služeb, ale smí nejvýš {muze}"
-            mist = sum(smena.max for smena in smeny)
-            if pravidlo["pocet"] * len(lekari) > mist:
-                return f"{kdy} je jen {mist} míst, na požadované minimum služeb to nestačí"
+            potreba = sum(smena.pocet for smena in smeny)
+            kapacita = sum(nejvic_sluzeb(zadani, lekar, smeny) for lekar in zadani.lekari)
+            if kapacita < potreba:
+                return (
+                    f"Od {smeny[0].datum:%d.%m.} do {smeny[-1].datum:%d.%m.} je potřeba "
+                    f"{potreba} služeb, ale lékaři jich smějí mít dohromady nejvýš {kapacita}"
+                )
     return None
 
 
@@ -123,7 +92,7 @@ def proc_neexistuje(zadani):
     if dny:
         popis = ", ".join(f"{DNY[datum.weekday()]} {datum:%d.%m.%Y}" for datum in dny)
         return f"Nejde obsadit: {popis}"
-    return nedostatek_lekaru(zadani) or nesplnitelne_minimum(zadani)
+    return nedostatek_lekaru(zadani)
 
 
 def varovani(zadani, rozpis):

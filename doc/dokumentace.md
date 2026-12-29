@@ -5,7 +5,7 @@
 | Autor | **[DOPLŇ: jméno a třída]** |
 | Kontakt | **[DOPLŇ: e-mail]** |
 | Škola | **[DOPLŇ: název školy]** |
-| Datum vypracování | 29. 12. 2026 |
+| Datum vypracování | 30. 12. 2026 |
 | Druh práce | Školní projekt |
 
 Obsah:
@@ -37,6 +37,8 @@ flowchart LR
     U --- D(["Pozastavit a obnovit"])
     U --- E(["Restartovat se změnou"])
     U --- F(["Prohlížet rozpisy"])
+    U --- I(["Najít záskok"])
+    U --- J(["Uložit rozpis do CSV"])
     U --- G(["Zjistit příčinu pádu"])
     U --- H(["Ukončit aplikaci"])
 ```
@@ -53,7 +55,7 @@ flowchart LR
 | P8 | Žádná práce dvakrát, žádné zaseknutí | Rozdělení podle začátku rozpisu, viz [4](#4-synchronizace-procesů) |
 | P9 | Zpětná analýza po pádu | Log a okno Historie, viz [9](#9-log) |
 | P10 | Srozumitelné výsledky | Tabulka po dnech a počet služeb každého lékaře |
-| P11 | Něco navíc | Program před výpočtem řekne, proč rozpis nemůže existovat. U hotového rozpisu upozorní na chybějící odpočinek a přetížení. První nalezené rozpisy rozdělují služby rovnoměrně |
+| P11 | Něco navíc | Program najde, kdo může zaskočit za nemocného lékaře, aniž by se změnil zbytek rozpisu. Před výpočtem řekne, proč rozpis nemůže existovat. U hotového rozpisu upozorní na chybějící odpočinek a přetížení. První nalezené rozpisy rozdělují služby rovnoměrně |
 
 Dva programy jde spustit najednou. Nic spolu nesdílejí a každý výpočet má vlastní složku logu.
 
@@ -64,6 +66,7 @@ Dva programy jde spustit najednou. Nic spolu nesdílejí a každý výpočet má
 | `main.py` | Spuštění okna |
 | `okno.py` | Hlavní okno: zadání, nastavení, ovládání, výsledky |
 | `historie.py` | Okno s historií výpočtů |
+| `rozpis.py` | Tabulka po dnech, export do CSV a záskoky |
 | `tabulka.py` | Tabulka společná pro obě okna |
 | `vypocet.py` | Spouštění a řízení procesů, stav výpočtu |
 | `pracovnik.py` | Pracovní proces |
@@ -365,6 +368,14 @@ Nepovinné klíče pro všechna pravidla kromě `navaznost`, `dny_za_sebou` a `p
 
 Hotové příklady jsou ve složce `data`.
 
+### Export rozpisu do CSV
+
+Tlačítko Uložit do CSV uloží rozpis, který je právě zobrazený. První řádek jsou názvy sloupců: `Den` a názvy směn. Každý další řádek je jeden den a jména lékařů jsou oddělená čárkou. Když směna v daný den není, je v poli pomlčka. Sloupce odděluje středník a kódování je UTF-8 se značkou na začátku, aby soubor správně otevřel český Excel. Zpátky do programu se CSV načíst nedá.
+
+### Záskoky
+
+Po kliknutí na den program pro každého sloužícího lékaře zkusí všechny ostatní. Náhradníka vypíše, jen když rozpis po výměně splňuje všechna pravidla až do konce období. Počítají se i pravidla o chybějícím lékaři, třeba jeho minimum služeb. Výsledek „nikdo“ tedy znamená, že nestačí vyměnit jednoho člověka. Neznamená, že neexistuje úplně jiný rozpis.
+
 ## 6. Konfigurace
 
 V okně, platí od dalšího Startu nebo Restartu:
@@ -405,10 +416,11 @@ Instalace není potřeba, stačí Python a složka projektu. Spuštění a zákl
 | Pravidlo … se netýká žádné směny | Datum nebo den je mimo období | Opravit datum, nebo pravidlo smazat |
 | Některá hodnota má špatný typ | Třeba text místo čísla | Čísla psát bez uvozovek |
 | Přípustný rozpis neexistuje. Nejde obsadit: … | V uvedený den nejde splnit všechna pravidla | Přidat lékaře nebo uvolnit pravidlo |
-| Přípustný rozpis neexistuje. Od … do … | Za týden nebo celé období lékaři nestačí, nebo nejde splnit pravidlo `nejmene` | Přidat lékaře nebo uvolnit pravidlo |
+| Přípustný rozpis neexistuje. Od … do … | Za týden nebo celé období je potřeba víc služeb, než kolik jich lékaři smějí mít | Přidat lékaře nebo uvolnit pravidlo |
 | Pozor, dvě směny bez odpočinku nebo přes 48 hodin | Rozpis pravidla splňuje, ale lékaře přetěžuje | Přidat pravidlo `navaznost` nebo `nejvyse` a dát Restart |
 | Hotovo, přípustný rozpis neexistuje | Prohledalo se všechno | Uvolnit některé pravidlo |
 | Některý proces spadl, výsledek není úplný | Chyba nebo ukončení procesu zvenku | Restart, příčinu ukáže Historie |
+| Rozpis nejde uložit | Soubor je otevřený v Excelu, nebo se do složky nedá zapisovat | Zavřít soubor nebo vybrat jinou složku |
 | Nejde založit log výpočtu | Do složky projektu se nedá zapisovat | Zkopírovat projekt jinam |
 | Minulý výpočet je bez záznamu o konci | Program nebo počítač spadl, nebo běží v jiném okně | Podívat se do Historie |
 
@@ -441,7 +453,7 @@ Jeden řádek je jeden JSON. Každý má klíče `cas`, `kdo` a `udalost`, dalš
 
 ## 10. Testování
 
-Spuštění: `python -m unittest discover test`. Dne 29. 12. 2026 prošlo všech **54 testů** (Python 3.12.10, Windows 11, 16 logických jader).
+Spuštění: `python -m unittest discover test`. Dne 30. 12. 2026 prošlo všech **58 testů** (Python 3.12.10, Windows 11, 16 logických jader).
 
 | Soubor | Testů | Co ověřuje |
 |---|---|---|
@@ -450,7 +462,8 @@ Spuštění: `python -m unittest discover test`. Dne 29. 12. 2026 prošlo všech
 | `test_kontrola.py` | 8 | Rozšířené směny a pravidla proti hrubé síle, důvody neřešitelnosti na 600 náhodných zadáních, upozornění |
 | `test_ukazky.py` | 8 | VT2, VU3, O4V, R5X a počítací pravidla |
 | `test_vypocet.py` | 11 | Úplnost, velká nemocnice, LIMIT, TIMEOUT, pauza, restart, pád procesu, dva výpočty najednou |
-| `test_okno.py` | 13 | Tlačítka, hlášení a upozornění, změna pravidel za běhu, chyby v zadání, soubory, Historie |
+| `test_rozpis.py` | 2 | Záskoky proti seznamu všech přípustných rozpisů |
+| `test_okno.py` | 15 | Tlačítka, záskoky, CSV, hlášení a upozornění, změna pravidel za běhu, chyby v zadání, soubory, Historie |
 | `test_log.py` | 6 | Úplnost logu, násilné ukončení, useknutý soubor |
 
 Podmínky ukázek jsou v testech napsané znovu podle zadání, bez funkcí z programu. Chyba v pravidle se tak nemůže schovat tím, že by byla i v testu.
@@ -497,13 +510,13 @@ Vstupní rozhraní je zadání v JSON ([5](#5-formát-zadání)), výstupní log
 | 0.1 | 29. 12. 2026 | Formát zadání, základní pravidla, VO1 |
 | 1.0 | 29. 12. 2026 | Všechna pravidla, procesy, okno, log, dokumentace |
 | 1.1 | 29. 12. 2026 | Počet lékařů podle data a v rozmezí, volno po směně, noční za sebou, důvod neřešitelnosti, upozornění na přetížení, rozdělování práce ve vlákně |
+| 1.2 | 30. 12. 2026 | Záskoky, export do CSV, spuštění dvojklikem |
 
 Známá omezení:
 
-- **Neřešitelné zadání může trvat dlouho**, když problém vzniká až kombinací pravidel. Kontrola před výpočtem pozná jen den, který nejde obsadit, nedostatek služeb a nesplnitelné minimum. Pomůže TIMEOUT.
+- **Neřešitelné zadání může trvat dlouho**, když problém vzniká až kombinací pravidel. Kontrola před výpočtem pozná jen den, který nejde obsadit, a celkový nedostatek služeb. Nepozná třeba málo lékařů s kvalifikací za celý týden. Pomůže TIMEOUT.
 - **Desítky lékařů a mnoho lidí na směně:** počet možných skupin prudce roste a první rozpis se může objevit až po několika sekundách.
 - **Program na přetížení lékařů jen upozorní, nezakáže ho.** Když chybí pravidlo o odpočinku, může naplánovat denní službu hned po noční. Do každého zadání proto patří `nejvyse` jedna služba za den a `navaznost` po noční, pokud situace neurčuje jinak.
 - **Po pádu výpočet nenaváže** a nalezené rozpisy se do logu neukládají.
-- **Rozpisy nejdou exportovat** do souboru.
 - **Staré logy se samy nemažou.**
 - **Při LIMITu můžou pokaždé vyjít jiné rozpisy**, záleží na tom, který proces je najde dřív.

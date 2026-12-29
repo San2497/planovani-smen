@@ -82,24 +82,15 @@ class TestRozsireni(unittest.TestCase):
 
 
 class TestKontrola(unittest.TestCase):
-    def test_duvody(self):
-        tydne = {"obdobi": "týden"}
-        pripady = [
-            ("celkem potřeba 8", [{"typ": "nejvyse", "pocet": 2, **tydne}]),
-            ("na směnu noční", [{"typ": "nejvyse", "pocet": 1, "smena": "noční", **tydne}]),
-            ("s kvalifikací x", [
-                {"typ": "kvalifikace", "kvalifikace": "x", "pocet": 1},
-                {"typ": "nejvyse", "lekari": ["A"], "pocet": 7, **tydne},
-            ]),
-            ("má mít B aspoň 3", [
-                {"typ": "nejmene", "lekari": ["B"], "pocet": 3, **tydne},
-                {"typ": "nejvyse", "lekari": ["B"], "pocet": 2, **tydne},
-            ]),
-            ("je jen 8 míst", [{"typ": "nejmene", "pocet": 3, **tydne}]),
-        ]
-        for text, pravidla in pripady:
-            with self.subTest(text=text):
-                self.assertIn(text, proc_neexistuje(zadani([DENNI, NOCNI], pravidla)) or "nic")
+    def test_nedostatek_za_tyden_i_za_cele_obdobi(self):
+        for obdobi in ("týden", "vše"):
+            with self.subTest(obdobi=obdobi):
+                pravidlo = {"typ": "nejvyse", "pocet": 2, "obdobi": obdobi}
+                duvod = proc_neexistuje(zadani([DENNI, NOCNI], [pravidlo]))
+                self.assertIn("potřeba 8 služeb", duvod)
+                self.assertIn("nejvýš 6", duvod)
+        pravidlo = {"typ": "nejvyse", "pocet": 3, "obdobi": "týden"}  # 9 míst na 8 služeb stačí
+        self.assertIsNone(proc_neexistuje(zadani([DENNI, NOCNI], [pravidlo])))
 
     def test_kontrola_nikdy_neodmitne_resitelne_zadani(self):
         """Na náhodných zadáních: když kontrola hlásí důvod, hledání opravdu nic nenajde."""
