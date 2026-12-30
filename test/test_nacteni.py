@@ -8,7 +8,7 @@ from pathlib import Path
 KOREN = Path(__file__).parent.parent
 sys.path.insert(0, str(KOREN / "src"))
 
-from nacteni import nacti, precti_text, vytvor_zadani
+from nacteni import nacti, precti_data, vytvor_zadani
 from pravidla import tyka_se
 
 VO1 = (KOREN / "data" / "vo1.json").read_text(encoding="utf-8")
@@ -23,7 +23,7 @@ class TestNacteni(unittest.TestCase):
 
     def test_soubor_z_poznamkoveho_bloku(self):
         """Poznámkový blok umí na začátek souboru přidat značku BOM."""
-        self.assertEqual(self.nacti_bajty(VO1.encode("utf-8-sig")), precti_text(VO1))
+        self.assertEqual(self.nacti_bajty(VO1.encode("utf-8-sig")), vytvor_zadani(precti_data(VO1)))
 
     def test_spatne_kodovani_se_odmitne(self):
         with self.assertRaises(ValueError):
@@ -31,7 +31,7 @@ class TestNacteni(unittest.TestCase):
 
     def test_dva_lekari_stejneho_jmena(self):
         with self.assertRaisesRegex(ValueError, "Adam"):
-            precti_text(VO1.replace("Barbora", "Adam"))
+            precti_data(VO1.replace("Barbora", "Adam"))
 
     def test_smeny_se_odmitnou(self):
         chybne = [

@@ -4,11 +4,13 @@ import json
 from datetime import date, timedelta
 from typing import NamedTuple
 
+from popisky import POPISKY, TYPY
 from pravidla import DNY, OBDOBI, PRAVIDLA, tyka_se
 
 KLICE_ZADANI = {"nazev", "zacatek", "dny", "lekari", "smeny", "pravidla"}
 SEZNAMY = {"lekari", "s", "dny", "krome"}  # klíče, jejichž hodnota musí být seznam
 CISLA = {"pocet": 0, "max": 1, "dnu": 1}  # klíče s celým číslem a jejich nejmenší hodnota
+KLICE_SMENY = {"nazev", "pocet"}, {"max", "dny", "od", "do", "krome"}  # povinné a nepovinné
 
 
 class Smena(NamedTuple):
@@ -48,29 +50,39 @@ def zkontroluj_hodnoty(kde, objekt, povolene):
         if klic not in SEZNAMY and isinstance(hodnota, list):
             raise ValueError(f"{kde}: {klic!r} nesmí být seznam")
         if klic in CISLA and (type(hodnota) is not int or hodnota < CISLA[klic]):
-            raise ValueError(f"{kde}: {klic!r} musí být celé číslo, nejméně {CISLA[klic]}")
+            raise ValueError(f"{kde}: {POPISKY[klic]} musí být celé číslo, nejméně {CISLA[klic]}")
         if klic in povolene:
             hodnoty = hodnota if klic in SEZNAMY else [hodnota]
             for jedna in hodnoty:
                 if jedna not in povolene[klic]:
-                    raise ValueError(f"{kde}: neznámá hodnota {jedna!r} v {klic!r}")
+                    raise ValueError(
+                        f"{kde}: v políčku {POPISKY[klic]} je {jedna!r}, což zadání nezná. "
+                        "Oprav to, nebo položku odeber"
+                    )
+
+
+def na_datum(text):
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"{text!r} není platné datum") from None
 
 
 def preved_data(objekt):
     """Vrátí kopii pravidla nebo směny, kde jsou data převedená z textu."""
     objekt = dict(objekt)
     if "od" in objekt:
-        objekt["od"] = date.fromisoformat(objekt["od"])
+        objekt["od"] = na_datum(objekt["od"])
     if "do" in objekt:
-        objekt["do"] = date.fromisoformat(objekt["do"])
+        objekt["do"] = na_datum(objekt["do"])
     if "krome" in objekt:
-        objekt["krome"] = [date.fromisoformat(den) for den in objekt["krome"]]
+        objekt["krome"] = [na_datum(den) for den in objekt["krome"]]
     return objekt
 
 
 def vytvor_smeny(data):
     """Rozepíše směny na jednotlivé dny v pořadí, v jakém se budou obsazovat."""
-    zacatek = date.fromisoformat(data["zacatek"])
+    zacatek = na_datum(data["zacatek"])
     nazvy = []  # názvy směn tak, jak jdou během dne za sebou
     smeny = []
     pouzite = []  # dvojice (datum, název), aby šla poznat směna zadaná dvakrát
@@ -79,7 +91,7 @@ def vytvor_smeny(data):
         nazev = popis["nazev"]
         nejvic = popis.get("max", popis["pocet"])
         if nejvic < popis["pocet"]:
-            raise ValueError(f"Směna {nazev!r}: 'max' nesmí být menší než 'pocet'")
+            raise ValueError(f"Směna {nazev!r}: {POPISKY['max']} nesmí být méně než {POPISKY['pocet']}")
         if nazev not in nazvy:
             nazvy.append(nazev)
         pred = len(smeny)
@@ -90,13 +102,13 @@ def vytvor_smeny(data):
             if not tyka_se(popis, smena):
                 continue
             if (datum, nazev) in pouzite:
-                raise ValueError(f"Směna {nazev!r} je {datum} zadaná dvakrát")
+                raise ValueError(f"Směna {nazev!r} je {datum:%d.%m.%Y} zadaná dvakrát")
             pouzite.append((datum, nazev))
             smeny.append(smena)
         if len(smeny) == pred:
             raise ValueError(f"Směna {nazev!r} nepřipadá na žádný den, zkontroluj dny a data")
     if not smeny:
-        raise ValueError("Zadání neobsahuje žádnou směnu")
+        raise ValueError("Zadání neobsahuje žádnou směnu, přidej ji v záložce Směny")
     smeny.sort(key=lambda smena: (smena.den, smena.poradi))
     return smeny
 
@@ -107,20 +119,23 @@ def nacti_pravidlo(pravidlo, povolene, smeny):
     if typ not in PRAVIDLA:
         raise ValueError(f"Neznámé pravidlo {typ!r}, umím jen {sorted(PRAVIDLA)}")
     funkce, povinne, nepovinne = PRAVIDLA[typ]
-    zkontroluj_klice(f"Pravidlo {typ}", pravidlo, povinne | {"typ"}, nepovinne)
-    zkontroluj_hodnoty(f"Pravidlo {typ}", pravidlo, povolene)
+    kde = f"Pravidlo {TYPY[typ][0]!r}"
+    zkontroluj_klice(kde, pravidlo, povinne | {"typ"}, nepovinne)
+    zkontroluj_hodnoty(kde, pravidlo, povolene)
 
     pravidlo = preved_data(pravidlo)
     for smena in smeny:
         if tyka_se(pravidlo, smena):
             return pravidlo
-    raise ValueError(f"Pravidlo {typ} se netýká žádné směny, zkontroluj dny a data")
+    raise ValueError(f"{kde} se netýká žádné směny, zkontroluj dny a data")
 
 
 def vytvor_zadani(data):
     """Z dat načtených z JSON vytvoří zkontrolované Zadani."""
     zkontroluj_klice("Zadání", data, KLICE_ZADANI, set())
     lekari = data["lekari"]
+    if not lekari:
+        raise ValueError("Zadání neobsahuje žádného lékaře, přidej ho v záložce Lékaři")
     kvalifikace = []
     for seznam in lekari.values():
         kvalifikace.extend(seznam)
@@ -134,7 +149,7 @@ def vytvor_zadani(data):
 
     nazvy = []
     for smena in data["smeny"]:
-        zkontroluj_klice("Směna", smena, {"nazev", "pocet"}, {"max", "dny", "od", "do", "krome"})
+        zkontroluj_klice("Směna", smena, *KLICE_SMENY)
         zkontroluj_hodnoty("Směna", smena, povolene)
         nazvy.append(smena["nazev"])
     for klic in ("smena", "po", "nesmi"):
@@ -157,10 +172,10 @@ def bez_opakovani(dvojice):
     return objekt
 
 
-def precti_text(text):
-    return vytvor_zadani(json.loads(text, object_pairs_hook=bez_opakovani))
+def precti_data(text):
+    return json.loads(text, object_pairs_hook=bez_opakovani)
 
 
 def nacti(cesta):
     with open(cesta, encoding="utf-8-sig") as soubor:  # sig: snese i značku z Poznámkového bloku
-        return precti_text(soubor.read())
+        return vytvor_zadani(precti_data(soubor.read()))

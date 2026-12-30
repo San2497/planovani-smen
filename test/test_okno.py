@@ -22,8 +22,13 @@ class TestOkno(unittest.TestCase):
         self.zavreno = False
         logy = tempfile.TemporaryDirectory()
         self.addCleanup(logy.cleanup)
+        # Skutečný dotaz na neuložené zadání by čekal na myš
+        dotaz = patch("okno.messagebox.askyesno", return_value=True)
+        self.dotaz = dotaz.start()
+        self.addCleanup(dotaz.stop)
         self.okno = Okno(KOREN / "data" / f"{ukazka}.json", logy.name)
         self.okno.procesy.set(str(procesy))
+        self.okno.rezim.set("bez")
         self.addCleanup(self.zavri)
         return self.okno
 
@@ -122,6 +127,7 @@ class TestOkno(unittest.TestCase):
         o = self.otevri("r5x")
         self.stiskni("Start")
         self.assertIn("pá 08.01.2027", o.zprava.get())
+        self.assertIn("nespustil", o.stav.get())
         self.assertFalse(o.vypocet.nekdo_bezi())
 
     def test_celkovy_nedostatek_sluzeb_rekne_hned(self):
@@ -207,6 +213,50 @@ class TestOkno(unittest.TestCase):
         o.listuj(1)
         self.okno.okno.update()
         self.assertIn("Klikni na den", o.zaskoky.get())  # u jiného rozpisu staré záskoky neplatí
+
+    def test_na_zacatku_hleda_jen_par_rozpisu(self):
+        with tempfile.TemporaryDirectory() as logy:
+            okno = Okno(KOREN / "data" / "vo1.json", logy)
+            nastaveni = okno.rezim.get(), okno.limit.get()
+            okno.ukonci()
+            del okno
+            gc.collect()
+        self.assertEqual(nastaveni, ("limit", "10"))
+
+    def test_neulozene_zadani_se_neztrati_bez_dotazu(self):
+        o = self.otevri("vu3")
+        self.stiskni("Start")
+        o.nove()
+        self.dotaz.assert_not_called()  # nic se nezměnilo
+        o.nacti_soubor(KOREN / "data" / "vu3.json")
+        self.pridej_pravidlo({"typ": "zakaz", "lekari": ["Adam"]})
+        text = o.text_zadani()
+        self.dotaz.return_value = False  # uživatel odpoví Ne
+        o.nove()
+        with patch("okno.filedialog.askopenfilename", return_value=str(KOREN / "data" / "vo1.json")):
+            o.otevri()
+        self.assertEqual(o.text_zadani(), text)
+        self.stiskni("Ukončit aplikaci")
+        self.assertEqual(self.dotaz.call_count, 3)
+        self.assertFalse(o.vypocet.nekdo_bezi())  # procesy skončí hned, na odpověď nečekají
+        self.assertTrue(o.okno.winfo_exists())
+        with tempfile.TemporaryDirectory() as slozka:
+            with patch("okno.filedialog.asksaveasfilename", return_value=str(Path(slozka) / "a.json")):
+                o.uloz()
+        self.stiskni("Ukončit aplikaci")
+        self.zavreno = True
+        self.assertEqual(self.dotaz.call_count, 3)  # po uložení se už neptá
+
+    def test_rozpis_podle_stareho_zadani_se_oznaci(self):
+        o = self.otevri("vo1")
+        self.stiskni("Start")
+        self.cekej(lambda: o.vypocet.stav == "hotovo" and o.popis_rozpisu.get())
+        self.assertEqual(o.zastarale.get(), "")
+        self.pridej_pravidlo({"typ": "nejvyse", "pocet": 1, "obdobi": "den"})
+        self.cekej(lambda: "podle původního" in o.zastarale.get())
+        self.stiskni("Restart")
+        self.cekej(lambda: o.vypocet.stav == "hotovo" and o.popis_rozpisu.get())
+        self.assertEqual(o.zastarale.get(), "")
 
     def test_ulozeni_do_csv(self):
         o = self.otevri("vo1")

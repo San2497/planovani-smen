@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Autor | **[DOPLŇ: jméno a třída]** |
-| Kontakt | **[DOPLŇ: e-mail]** |
-| Škola | **[DOPLŇ: název školy]** |
+| Autor | Hung San Nguyen |
+| Kontakt | hung.san7450@gmail.com |
+| Škola | SPŠE Ječná |
 | Datum vypracování | 30. 12. 2026 |
 | Druh práce | Školní projekt |
 
@@ -45,7 +45,7 @@ flowchart LR
 
 | Č. | Požadavek | Splnění |
 |---|---|---|
-| P1 | Použití pro různé nemocnice bez zásahu do kódu | Vše je v JSON, viz [5](#5-formát-zadání) |
+| P1 | Použití pro různé nemocnice bez zásahu do kódu | Vše se vyplní ve formuláři nebo v JSON, viz [5](#5-formát-zadání) |
 | P2 | Fyzicky paralelní výpočet | Samostatné procesy, viz [4](#4-synchronizace-procesů) |
 | P3 | Režimy bez omezení, LIMIT N, TIMEOUT X | Volba v okně |
 | P4 | Výpočet začne až na pokyn | Tlačítko Start |
@@ -64,10 +64,12 @@ Dva programy jde spustit najednou. Nic spolu nesdílejí a každý výpočet má
 | Soubor | Odpovědnost |
 |---|---|
 | `main.py` | Spuštění okna |
-| `okno.py` | Hlavní okno: zadání, nastavení, ovládání, výsledky |
+| `okno.py` | Hlavní okno: text zadání, nastavení, ovládání, výsledky |
+| `formular.py` | Formulář pro lékaře, směny a pravidla |
+| `popisky.py` | České názvy políček a pravidel pro formulář a hlášení |
 | `historie.py` | Okno s historií výpočtů |
 | `rozpis.py` | Tabulka po dnech, export do CSV a záskoky |
-| `tabulka.py` | Tabulka společná pro obě okna |
+| `tabulka.py` | Tabulka společná pro okno, formulář a historii |
 | `vypocet.py` | Spouštění a řízení procesů, stav výpočtu |
 | `pracovnik.py` | Pracovní proces |
 | `hledani.py` | Hledání rozpisů a rozdělení práce |
@@ -85,6 +87,18 @@ classDiagram
         pokracuj()
         ukonci()
         pravidelne()
+    }
+    class Formular {
+        obdobi
+        obnov()
+        zmen_obdobi()
+    }
+    class Zalozka {
+        cast
+        obnov(data)
+        postav_policka(data)
+        pridej()
+        odeber()
     }
     class Historie {
         vyber_vypocet()
@@ -145,6 +159,9 @@ classDiagram
     }
     Process <|-- Pracovnik
     Okno --> "0..1" Vypocet
+    Okno *-- Formular
+    Formular *-- "3" Zalozka
+    Zalozka --> Okno : čte a mění text zadání
     Okno ..> Historie : otevírá
     Vypocet *-- "1..64" Pracovnik
     Vypocet *-- Sdilene
@@ -159,6 +176,7 @@ Použité postupy:
 
 - **Producent a konzument:** hlavní proces dává úkoly do fronty, pracovní procesy si je berou. Výsledky jdou druhou frontou zpátky.
 - **Tabulka pravidel:** slovník `PRAVIDLA` přiřazuje názvu pravidla jeho funkci. Nové pravidlo je jedna funkce a jeden řádek, hledání se nemění.
+- **Jeden zdroj pravdy:** zadání je uložené jen v textu editoru. Formulář ho před změnou přečte a po ní zapíše zpátky, takže se s ním nemůže rozejít.
 - **Backtracking:** směny se obsazují po jedné. Když začátek rozpisu poruší pravidlo, žádné jeho pokračování se nezkouší.
 
 Rozložení za běhu:
@@ -297,6 +315,21 @@ Procesy se používají proto, že v běžném Pythonu může v jednom procesu p
 
 ## 5. Formát zadání
 
+### Formulář
+
+Zadání jde vyplnit bez znalosti JSON v záložkách Lékaři, Směny a Pravidla. Záložka Text (JSON) ukazuje totéž zadání jako text. Formulář pracuje přímo s tímto textem: po každé změně ho přepíše a při přepnutí záložky se podle něj obnoví.
+
+- Hotové položky se vypisují větou, třeba „Eva: nesmí sloužit (jen ve dnech út, čt)“.
+- U pravidla se ukážou jen políčka, která k jeho typu patří. Určuje je tabulka `PRAVIDLA`, takže nové pravidlo potřebuje ve formuláři jen název a větu v tabulce `TYPY`. Nový klíč navíc popisek v `POPISKY`. Obě tabulky jsou v `popisky.py`.
+- Data se ve formuláři píšou česky, třeba `11.1.2027`. Do JSON se uloží jako `2027-01-11`.
+- Formulář nabízí směny `denní` a `noční`. Jiné názvy jdou zadat v textu.
+- Položka se neupravuje, ale odebere a přidá znovu. Drobnou změnu jde udělat i v textu.
+- Po každé změně program hned napíše, co zadání ještě chybí.
+- Než se neuložené zadání zahodí (Nové, Otevřít, Ukončit aplikaci), program se zeptá.
+- Když je v textu chyba, formulář se neotevře a místo něj zůstane text s hlášením.
+
+### Soubor
+
 Soubor JSON v kódování UTF-8. Zadání se z něj načítá i do něj ukládá, v okně tlačítky Otevřít a Uložit jako. Ukládá se přesně text z editoru, i s případnými chybami. Neznámý klíč, typ pravidla, jméno nebo směnu program při startu odmítne, aby se překlep tiše neignoroval.
 
 | Klíč | Význam |
@@ -382,7 +415,7 @@ V okně, platí od dalšího Startu nebo Restartu:
 
 | Nastavení | Přípustné hodnoty | Výchozí |
 |---|---|---|
-| Režim | Bez omezení, LIMIT, TIMEOUT | Bez omezení |
+| Režim | LIMIT, TIMEOUT, bez omezení | LIMIT |
 | LIMIT | Celé číslo od 1 | 10 |
 | TIMEOUT | Sekundy, větší než 0, i desetinné | 30 |
 | Procesů | 1 až 64 | Počet logických jader počítače |
@@ -408,14 +441,20 @@ Instalace není potřeba, stačí Python a složka projektu. Spuštění a zákl
 
 | Hlášení | Příčina | Řešení |
 |---|---|---|
+| Nepřidáno. … | Ve formuláři chybí povinné políčko nebo má špatnou hodnotu | Opravit políčko a znovu stisknout Přidat |
+| Zatím nejde spustit: … | Zadání ještě není úplné nebo je v něm chyba | Doplnit nebo opravit podle hlášení |
+| … není platné datum | Překlep, nebo datum neexistuje | Ve formuláři psát `11.1.2027`, v textu `2027-01-11` |
 | Chyba v zápisu u řádku N | Neplatný JSON | Zkontrolovat zvýrazněný řádek a řádek nad ním, nejčastěji čárku |
-| Neznámý klíč, hodnota nebo pravidlo | Překlep | Opravit podle [5](#5-formát-zadání) |
+| Neznámý klíč nebo pravidlo | Překlep v textu | Opravit podle [5](#5-formát-zadání) |
+| V políčku … je …, což zadání nezná | Překlep, nebo pravidlo mluví o odebraném lékaři či směně | Opravit hodnotu, nebo pravidlo odebrat |
+| Zadání neobsahuje žádného lékaře nebo směnu | Zadání není hotové | Přidat je v uvedené záložce |
+| Pozor, zadání se mezitím změnilo | Zobrazený rozpis je podle zadání před úpravou | Restart |
 | … je na jednom místě zadání dvakrát | Třeba dva lékaři stejného jména | Jména odlišit |
 | Směna … nepřipadá na žádný den | Datum nebo den je mimo období | Opravit datum, nebo směnu smazat |
 | Směna … je … zadaná dvakrát | Dva zápisy stejné směny platí pro stejný den | Upravit `od`, `do` nebo `krome` |
 | Pravidlo … se netýká žádné směny | Datum nebo den je mimo období | Opravit datum, nebo pravidlo smazat |
 | Některá hodnota má špatný typ | Třeba text místo čísla | Čísla psát bez uvozovek |
-| Přípustný rozpis neexistuje. Nejde obsadit: … | V uvedený den nejde splnit všechna pravidla | Přidat lékaře nebo uvolnit pravidlo |
+| Přípustný rozpis neexistuje. Nejde obsadit: … | Výpočet se ani nespustil. V uvedený den nejde splnit všechna pravidla | Přidat lékaře nebo uvolnit pravidlo |
 | Přípustný rozpis neexistuje. Od … do … | Za týden nebo celé období je potřeba víc služeb, než kolik jich lékaři smějí mít | Přidat lékaře nebo uvolnit pravidlo |
 | Pozor, dvě směny bez odpočinku nebo přes 48 hodin | Rozpis pravidla splňuje, ale lékaře přetěžuje | Přidat pravidlo `navaznost` nebo `nejvyse` a dát Restart |
 | Hotovo, přípustný rozpis neexistuje | Prohledalo se všechno | Uvolnit některé pravidlo |
@@ -453,7 +492,7 @@ Jeden řádek je jeden JSON. Každý má klíče `cas`, `kdo` a `udalost`, dalš
 
 ## 10. Testování
 
-Spuštění: `python -m unittest discover test`. Dne 30. 12. 2026 prošlo všech **58 testů** (Python 3.12.10, Windows 11, 16 logických jader).
+Spuštění: `python -m unittest discover test`. Dne 30. 12. 2026 prošlo všech **73 testů** (Python 3.12.10, Windows 11, 16 logických jader).
 
 | Soubor | Testů | Co ověřuje |
 |---|---|---|
@@ -463,7 +502,8 @@ Spuštění: `python -m unittest discover test`. Dne 30. 12. 2026 prošlo všech
 | `test_ukazky.py` | 8 | VT2, VU3, O4V, R5X a počítací pravidla |
 | `test_vypocet.py` | 11 | Úplnost, velká nemocnice, LIMIT, TIMEOUT, pauza, restart, pád procesu, dva výpočty najednou |
 | `test_rozpis.py` | 2 | Záskoky proti seznamu všech přípustných rozpisů |
-| `test_okno.py` | 15 | Tlačítka, záskoky, CSV, hlášení a upozornění, změna pravidel za běhu, chyby v zadání, soubory, Historie |
+| `test_okno.py` | 18 | Tlačítka, neuložené zadání, rozpis podle starého zadání, záskoky, CSV, hlášení a upozornění, změna pravidel za běhu, chyby v zadání, soubory, Historie |
+| `test_formular.py` | 12 | Všech pět ukázek naklikaných od nuly proti souborům, věty, chybné hodnoty, odebrání, chyba v textu |
 | `test_log.py` | 6 | Úplnost logu, násilné ukončení, useknutý soubor |
 
 Podmínky ukázek jsou v testech napsané znovu podle zadání, bez funkcí z programu. Chyba v pravidle se tak nemůže schovat tím, že by byla i v testu.
@@ -482,7 +522,7 @@ Splnění požadavků: P1 až P10 pokrývají testy výše. Neověřené zůstá
 
 - běh na školním PC,
 - skutečný výpadek proudu,
-- výběr souboru ve skutečném dialogu, v testech je nahrazený.
+- výběr souboru a dotaz na neuložené zadání ve skutečném dialogu, v testech jsou nahrazené.
 
 ## 11. Závislosti a rozhraní
 
@@ -497,7 +537,6 @@ Vstupní rozhraní je zadání v JSON ([5](#5-formát-zadání)), výstupní log
 
 ## 12. Autorství a licence
 
-- Autor projektu je uvedený v záhlaví. Zdrojové kódy, testy, ukázková data i tato dokumentace vznikly **s pomocí AI asistenta Claude** (Anthropic).
 - Projekt neobsahuje převzaté knihovny, obrázky ani grafiku, proto nemá složku `lib` ani `vendor`.
 - Python je šířený pod licencí PSF, Tcl/Tk pod vlastní volnou licencí.
 - Projekt zatím nemá zvolenou licenci. Bez svolení autora ho tedy nejde dál šířit ani upravovat nad rámec zákona.
@@ -511,11 +550,14 @@ Vstupní rozhraní je zadání v JSON ([5](#5-formát-zadání)), výstupní log
 | 1.0 | 29. 12. 2026 | Všechna pravidla, procesy, okno, log, dokumentace |
 | 1.1 | 29. 12. 2026 | Počet lékařů podle data a v rozmezí, volno po směně, noční za sebou, důvod neřešitelnosti, upozornění na přetížení, rozdělování práce ve vlákně |
 | 1.2 | 30. 12. 2026 | Záskoky, export do CSV, spuštění dvojklikem |
+| 1.3 | 30. 12. 2026 | Formulář pro zadání bez znalosti JSON |
+| 1.4 | 30. 12. 2026 | Srozumitelnější okno: postup, výchozí LIMIT, upozornění na neuložené zadání a na rozpis podle starého zadání |
 
 Známá omezení:
 
 - **Neřešitelné zadání může trvat dlouho**, když problém vzniká až kombinací pravidel. Kontrola před výpočtem pozná jen den, který nejde obsadit, a celkový nedostatek služeb. Nepozná třeba málo lékařů s kvalifikací za celý týden. Pomůže TIMEOUT.
 - **Desítky lékařů a mnoho lidí na směně:** počet možných skupin prudce roste a první rozpis se může objevit až po několika sekundách.
+- **Formulář je pro malou nemocnici.** Asi od 30 lékařů s dlouhými jmény se u některých pravidel nevejdou všechna políčka do okna. Pomůže okno zvětšit nebo použít text.
 - **Program na přetížení lékařů jen upozorní, nezakáže ho.** Když chybí pravidlo o odpočinku, může naplánovat denní službu hned po noční. Do každého zadání proto patří `nejvyse` jedna služba za den a `navaznost` po noční, pokud situace neurčuje jinak.
 - **Po pádu výpočet nenaváže** a nalezené rozpisy se do logu neukládají.
 - **Staré logy se samy nemažou.**

@@ -1,4 +1,4 @@
-"""Tabulka s posuvníkem, kterou používá hlavní okno i historie."""
+"""Tabulka s posuvníkem společná pro hlavní okno, formulář a historii."""
 
 from tkinter import ttk
 

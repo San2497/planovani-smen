@@ -20,16 +20,20 @@ python src/main.py data/vu3.json
 
 ## Použití
 
-1. Vlevo otevři nebo napiš zadání. **Vložit pravidlo** vloží vzor, ve kterém přepíšeš jména a hodnoty.
-2. Vpravo vyber režim (bez omezení, LIMIT, TIMEOUT) a počet procesů.
+1. Vlevo vyplň zadání podle čísel záložek. Po spuštění je otevřená ukázka. **Nové** začne s prázdným zadáním, **Otevřít…** načte uložené.
+   - **Lékaři:** jméno a případné kvalifikace.
+   - **Směny:** začátek, počet dnů a kolik lékařů slouží. Když je o víkendu potřeba jiný počet, přidej směnu dvakrát: jednou zaškrtni po až pá, podruhé so a ne.
+   - **Pravidla:** vyber druh pravidla, vyplň políčka a stiskni **Přidat**. Hotové pravidlo se ukáže jako věta. Chybné označ a dej **Odebrat vybrané**.
+   - **Text (JSON):** totéž zadání jako text. Hodí se na rychlé úpravy, formulář se podle něj sám změní.
+2. Vpravo vyber, kolik rozpisů hledat: nejvýš zadaný počet (LIMIT), nejdéle zadaný čas (TIMEOUT), nebo všechny (bez omezení). Na začátku je nastavených 10 rozpisů. Všech bývají miliony a hledání může trvat velmi dlouho.
 3. Stiskni **Start**. Sám od sebe se výpočet nikdy nespustí.
-4. **Pauza** a **Resume** výpočet zastaví a obnoví.
-5. Když změníš zadání nebo nastavení, stiskni **Restart**.
+4. **Pauza** výpočet zastaví a **Pokračovat (Resume)** ho obnoví. Nalezené rozpisy si jde prohlížet už během výpočtu.
+5. Když změníš zadání nebo nastavení, stiskni **Počítat znovu (Restart)**. Do té doby je u rozpisu upozornění, že je podle původního zadání.
 6. Nalezenými rozpisy se listuje šipkami. Oranžové upozornění znamená, že rozpis pravidla splňuje, ale někdo má málo odpočinku nebo přes 48 hodin týdně.
 7. Po kliknutí na den v tabulce rozpisu se pod ní ukážou **záskoky**: kdo může nahradit kterého lékaře, aniž by se porušilo pravidlo nebo změnil zbytek rozpisu.
 8. **Uložit do CSV…** uloží zobrazený rozpis jako tabulku pro Excel.
 9. **Historie** ukáže, co dělaly jednotlivé procesy, i když program spadl.
-10. **Ukončit aplikaci** ihned zastaví všechny procesy a zavře okno. Neuložené zadání se ztratí.
+10. **Ukončit aplikaci** ihned zastaví všechny procesy a zavře okno. Když zadání není uložené, nejdřív se zeptá. Stejně se ptá i **Nové** a **Otevřít…**.
 
 ## Testy
 
@@ -37,7 +41,7 @@ python src/main.py data/vu3.json
 python -m unittest discover test
 ```
 
-Trvají asi 40 sekund a krátce při nich blikají okna. Výpis `TypeError` je součástí testu pádu, rozhodující je `OK` na konci.
+Trvají asi minutu a krátce při nich blikají okna. Výpis `TypeError` je součástí testu pádu, rozhodující je `OK` na konci.
 
 ## Složky
 
