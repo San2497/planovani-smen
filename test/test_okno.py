@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,6 +17,7 @@ from log import HLAVNI, Log, nova_slozka
 from nacteni import nacti
 from okno import VZORY, Okno
 from pravidla import PRAVIDLA
+from rozpis import vymeny
 
 VT2 = KOREN / "data" / "vt2.json"
 
@@ -236,6 +238,33 @@ class TestOkno(unittest.TestCase):
         o.listuj(1)
         self.okno.okno.update()
         self.assertIn("Klikni na den", o.zaskoky.get())  # u jiného rozpisu staré záskoky neplatí
+
+    def test_vymeny_pro_vybrany_den(self):
+        o = self.otevri("vo1")
+        o.ukaz_vymeny()
+        self.assertIn("Nejdřív klikni", o.zprava.get())
+        self.stiskni("Start")
+        self.cekej(lambda: o.vypocet.stav == "hotovo" and o.tabulka_rozpisu.get_children())
+        o.tabulka_rozpisu.selection_set("2027-01-04")
+        o.ukaz_vymeny()
+        self.assertEqual(o.zprava.get(), "")
+        # Oba lékaři slouží každý den, výměna by tedy jednomu dala dvě služby v jeden den
+        self.assertIn("výměn: 0.", o.popis_vymen["text"])
+
+        o.nacti_soubor(VT2)
+        o.rezim.set("limit")
+        self.stiskni("Start")
+        self.cekej(lambda: o.vypocet.stav == "limit" and len(o.tabulka_rozpisu.get_children()) == 7)
+        o.tabulka_rozpisu.selection_set("2027-01-06")
+        o.ukaz_vymeny()
+        self.assertEqual(o.okno_vymen.title(), "Výměny služeb, st 06.01.2027")
+        radky = [o.tabulka_vymen.item(i, "values") for i in o.tabulka_vymen.get_children()]
+        ocekavane = []
+        for smena, kdo, druhy, jina in vymeny(nacti(VT2), o.vypocet.rozpisy[0], date(2027, 1, 6)):
+            den = ["po", "út", "st", "čt", "pá", "so", "ne"][jina.datum.weekday()]
+            ocekavane.append((kdo, smena.nazev, druhy, f"{den} {jina.datum:%d.%m.} {jina.nazev}"))
+        self.assertTrue(radky)
+        self.assertEqual(radky, ocekavane)
 
     def test_na_zacatku_hleda_jen_par_rozpisu(self):
         with tempfile.TemporaryDirectory() as logy:

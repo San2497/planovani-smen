@@ -10,7 +10,7 @@ sys.path.insert(0, str(KOREN / "src"))
 
 from hledani import hledej
 from nacteni import nacti, vytvor_zadani
-from rozpis import zaskoky
+from rozpis import vymeny, zaskoky
 
 
 class TestZaskoky(unittest.TestCase):
@@ -47,6 +47,47 @@ class TestZaskoky(unittest.TestCase):
         prvni_den = zaskoky(zadani, rozpis, zadani.smeny[0].datum)
         # Za B v noci nemůže A (slouží ve dne) ani C (slouží ráno po noční)
         self.assertEqual(prvni_den, [("denní", "A", ["C"]), ("noční", "B", [])])
+
+
+class TestVymeny(unittest.TestCase):
+    def over(self, zadani, kolik_rozpisu):
+        """Zkusí prohodit každé dvě služby. Výměna je správná, jen když vznikne některý ze všech rozpisů."""
+
+        def bez_poradi(rozpis):
+            return tuple(frozenset(skupina) for skupina in rozpis)
+
+        vsechny = {bez_poradi(rozpis) for rozpis in hledej(zadani)}
+        nalezeno = odmitnuto = 0
+        for rozpis in islice(hledej(zadani), 0, None, max(1, len(vsechny) // kolik_rozpisu)):
+            for datum in {smena.datum for smena in zadani.smeny}:
+                spravne = set()
+                for i, prvni in enumerate(zadani.smeny):
+                    for j, druha in enumerate(zadani.smeny):
+                        if prvni.datum != datum or druha.datum == datum:
+                            continue
+                        for a in set(rozpis[i]) - set(rozpis[j]):
+                            for b in set(rozpis[j]) - set(rozpis[i]):
+                                novy = list(bez_poradi(rozpis))
+                                novy[i] = novy[i] - {a} | {b}
+                                novy[j] = novy[j] - {b} | {a}
+                                if tuple(novy) in vsechny:
+                                    spravne.add((prvni, a, b, druha))
+                                else:
+                                    odmitnuto += 1
+                vysledek = vymeny(zadani, rozpis, datum)
+                self.assertEqual(len(vysledek), len(set(vysledek)))
+                self.assertEqual(set(vysledek), spravne)
+                nalezeno += len(vysledek)
+        self.assertGreater(nalezeno, 0)
+        self.assertGreater(odmitnuto, 0)
+
+    def test_vt2_proti_seznamu_vsech_rozpisu(self):
+        zadani = nacti(KOREN / "data" / "vt2.json")
+        self.over(zadani._replace(smeny=zadani.smeny[:8]), 40)
+
+    def test_dva_lekari_na_smene(self):
+        zadani = nacti(KOREN / "data" / "vu3.json")
+        self.over(zadani._replace(smeny=zadani.smeny[:3]), 40)  # po denní, po noční, út denní
 
 
 if __name__ == "__main__":

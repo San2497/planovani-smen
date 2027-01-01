@@ -13,13 +13,14 @@ from historie import BEZ_KONCE, Historie
 from kontrola import proc_neexistuje, varovani
 from log import LOGY, seznam_vypoctu
 from nacteni import precti_data, vytvor_zadani
-from rozpis import tabulka_po_dnech, uloz_csv, zaskoky
+from pravidla import DNY
+from rozpis import tabulka_po_dnech, uloz_csv, vymeny, zaskoky
 from tabulka import nastav_sloupce, vyprazdni, vytvor_tabulku
 from vypocet import Vypocet
 
 OBNOVENI = 100  # po kolika milisekundách se okno podívá na stav výpočtu
 SOUBORY = [("Zadání JSON", "*.json")]
-NAPOVEDA_ZASKOKU = "Klikni na den a uvidíš, kdo může za koho zaskočit."
+NAPOVEDA_ZASKOKU = "Klikni na den a uvidíš, kdo může za koho zaskočit. Pak jde zobrazit i výměny služeb."
 POSTUP = (
     "Postup: vyplň lékaře, směny a pravidla, potom vpravo stiskni Start. "
     "Po spuštění je otevřená ukázka, vlastní zadání začni tlačítkem Nové. "
@@ -197,6 +198,7 @@ class Okno:
         self.popis_rozpisu = tk.StringVar()
         ttk.Label(lista, textvariable=self.popis_rozpisu).pack(side="left")
         ttk.Button(lista, text="Uložit do CSV…", command=self.uloz_rozpis).pack(side="right")
+        ttk.Button(lista, text="Výměny…", command=self.ukaz_vymeny).pack(side="right", padx=4)
         self.zastarale = tk.StringVar()
         ttk.Label(rodic, textvariable=self.zastarale, foreground="#b06000", wraplength=580).pack(fill="x")
         self.soucty = tk.StringVar()
@@ -441,3 +443,23 @@ class Okno:
         for smena, chybi, nahradnici in zaskoky(self.vypocet.zadani, self.vypocet.rozpisy[self.poradi], datum):
             texty.append(f"{smena}: {chybi} → {', '.join(nahradnici) or 'nikdo'}")
         self.zaskoky.set(f"Záskoky {datum:%d.%m.}\n" + "\n".join(texty))
+
+    def ukaz_vymeny(self):
+        """Otevře okno se všemi výměnami služeb pro den vybraný v tabulce."""
+        vybrane = self.tabulka_rozpisu.selection()
+        if not vybrane:
+            self.zprava.set("Nejdřív klikni v tabulce rozpisu na den, ve kterém chce někdo volno")
+            return
+        self.zprava.set("")
+        datum = date.fromisoformat(vybrane[0])
+        self.okno_vymen = tk.Toplevel(self.okno)
+        self.okno_vymen.title(f"Výměny služeb, {DNY[datum.weekday()]} {datum:%d.%m.%Y}")
+        self.popis_vymen = ttk.Label(self.okno_vymen, padding=8)
+        self.popis_vymen.pack(anchor="w")
+        sloupce = ["Chce volno", "Jeho směna", "Vymění si s", "Za směnu"]
+        self.tabulka_vymen = vytvor_tabulku(self.okno_vymen, 15, sloupce)
+        nalezene = vymeny(self.vypocet.zadani, self.vypocet.rozpisy[self.poradi], datum)
+        for smena, kdo, druhy, jina in nalezene:
+            za = f"{DNY[jina.datum.weekday()]} {jina.datum:%d.%m.} {jina.nazev}"
+            self.tabulka_vymen.insert("", "end", values=(kdo, smena.nazev, druhy, za))
+        self.popis_vymen["text"] = f"Možných výměn: {len(nalezene)}. Rozpis po každé z nich splňuje všechna pravidla."
