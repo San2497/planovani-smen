@@ -47,6 +47,23 @@ class TestNacteni(unittest.TestCase):
                     "lekari": {"Adam": []}, "smeny": smeny, "pravidla": [],
                 })
 
+    def test_hlaseni_rekne_kde_je_chyba(self):
+        pokusy = [
+            ('"zacatek": "2027-01-04"', '"zacatek": "2027-02-31"', "'2027-02-31' není platné datum"),
+            ('"Adam": []', '"Petr": []', "'lekari' je 'Adam', což zadání nezná"),
+            ('"typ": "zakaz"', '"typ": "zakas"', "Neznámé pravidlo 'zakas'"),
+            ('"lekari": ["Adam"]}', '"lekari": "Adam"}', "'lekari' musí být seznam"),
+            ('"lekari": ["Adam"]}', '"lekar": ["Adam"]}', "chybí klíč 'lekari'"),
+            ('"lekari": {"Adam": [], "Eva": []}', '"lekari": {}', "žádného lékaře"),
+        ]
+        spravne = """{"nazev": "test", "zacatek": "2027-01-04", "dny": 2, "lekari": {"Adam": [], "Eva": []},
+            "smeny": [{"nazev": "denní", "pocet": 1}], "pravidla": [{"typ": "zakaz", "lekari": ["Adam"]}]}"""
+        vytvor_zadani(precti_data(spravne))
+        for puvodni, chybne, hlaseni in pokusy:
+            with self.subTest(hlaseni=hlaseni), self.assertRaisesRegex(ValueError, hlaseni):
+                self.assertIn(puvodni, spravne)
+                vytvor_zadani(precti_data(spravne.replace(puvodni, chybne)))
+
     def test_vyber_smen(self):
         """Leden 2027 začíná v pátek, období je pondělí 4. až neděle 17."""
         def dny(**vyber):

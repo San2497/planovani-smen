@@ -1,9 +1,10 @@
 """Kontroly zadání před výpočtem a upozornění u hotového rozpisu."""
 
 import time
+from collections import Counter
 
 from hledani import hledej
-from pravidla import DNY, plati_pro, tyka_se
+from pravidla import DNY
 
 HODIN_NA_SMENU = 12
 MAX_HODIN_TYDNE = 48
@@ -33,66 +34,12 @@ def neobsaditelne_dny(zadani, nejdele=0.5):
     return dny
 
 
-def rozdel_na_obdobi(smeny, obdobi):
-    """Rozdělí směny do skupin po dnech, týdnech, nebo je nechá v jedné skupině."""
-    skupiny = {}
-    for smena in smeny:
-        if obdobi == "den":
-            klic = smena.datum
-        elif obdobi == "týden":
-            klic = smena.tyden
-        else:
-            klic = "celé období"
-        skupiny.setdefault(klic, []).append(smena)
-    return skupiny
-
-
-def nejvic_sluzeb(zadani, lekar, smeny):
-    """Kolik z daných směn může lékař nejvýš sloužit podle zákazů a pravidel "nejvyse".
-
-    Je to horní odhad. Ve skutečnosti může mít služeb méně, ale nikdy ne více.
-    """
-    volne = []
-    for smena in smeny:
-        zakazana = False
-        for pravidlo in zadani.pravidla:
-            if pravidlo["typ"] == "zakaz" and plati_pro(pravidlo, lekar) and tyka_se(pravidlo, smena):
-                zakazana = True
-        if not zakazana:
-            volne.append(smena)
-
-    odhad = len(volne)
-    for pravidlo in zadani.pravidla:
-        if pravidlo["typ"] == "nejvyse" and plati_pro(pravidlo, lekar):
-            omezene = [smena for smena in volne if tyka_se(pravidlo, smena)]
-            soucet = len(volne) - len(omezene)
-            for skupina in rozdel_na_obdobi(omezene, pravidlo["obdobi"]).values():
-                soucet += min(len(skupina), pravidlo["pocet"])
-            odhad = min(odhad, soucet)
-    return odhad
-
-
-def nedostatek_lekaru(zadani):
-    """Najde týden nebo celé období, kde lékaři dohromady nestačí. Vrátí popis, nebo None."""
-    for obdobi in ("týden", "vše"):
-        for smeny in rozdel_na_obdobi(zadani.smeny, obdobi).values():
-            potreba = sum(smena.pocet for smena in smeny)
-            kapacita = sum(nejvic_sluzeb(zadani, lekar, smeny) for lekar in zadani.lekari)
-            if kapacita < potreba:
-                return (
-                    f"Od {smeny[0].datum:%d.%m.} do {smeny[-1].datum:%d.%m.} je potřeba "
-                    f"{potreba} služeb, ale lékaři jich smějí mít dohromady nejvýš {kapacita}"
-                )
-    return None
-
-
 def proc_neexistuje(zadani):
     """Důvod, proč rozpis určitě neexistuje, nebo None. None ještě neznamená, že existuje."""
     dny = neobsaditelne_dny(zadani)
-    if dny:
-        popis = ", ".join(f"{DNY[datum.weekday()]} {datum:%d.%m.%Y}" for datum in dny)
-        return f"Nejde obsadit: {popis}"
-    return nedostatek_lekaru(zadani)
+    if not dny:
+        return None
+    return "Nejde obsadit: " + ", ".join(f"{DNY[datum.weekday()]} {datum:%d.%m.%Y}" for datum in dny)
 
 
 def varovani(zadani, rozpis):
@@ -110,10 +57,9 @@ def varovani(zadani, rozpis):
 
     pretizeni = set()
     for lekar in zadani.lekari:
-        slouzi = [smena for smena, skupina in zip(zadani.smeny, rozpis) if lekar in skupina]
-        for tyden in rozdel_na_obdobi(slouzi, "týden").values():
-            if len(tyden) * HODIN_NA_SMENU > MAX_HODIN_TYDNE:
-                pretizeni.add(lekar)
+        tydny = Counter(smena.tyden for smena, skupina in zip(zadani.smeny, rozpis) if lekar in skupina)
+        if any(sluzeb * HODIN_NA_SMENU > MAX_HODIN_TYDNE for sluzeb in tydny.values()):
+            pretizeni.add(lekar)
 
     texty = []
     if bez_odpocinku:

@@ -20,12 +20,12 @@ python src/main.py data/vu3.json
 
 ## Použití
 
-1. Vlevo vyplň zadání podle čísel záložek. Po spuštění je otevřená ukázka. **Nové** začne s prázdným zadáním, **Otevřít…** načte uložené.
-   - **Lékaři:** jméno a případné kvalifikace.
-   - **Směny:** začátek, počet dnů a kolik lékařů slouží. Když je o víkendu potřeba jiný počet, přidej směnu dvakrát: jednou zaškrtni po až pá, podruhé so a ne.
-   - **Pravidla:** vyber druh pravidla, vyplň políčka a stiskni **Přidat**. Hotové pravidlo se ukáže jako věta. Chybné označ a dej **Odebrat vybrané**.
-   - **Text (JSON):** totéž zadání jako text. Hodí se na rychlé úpravy, formulář se podle něj sám změní.
-2. Vpravo vyber, kolik rozpisů hledat: nejvýš zadaný počet (LIMIT), nejdéle zadaný čas (TIMEOUT), nebo všechny (bez omezení). Na začátku je nastavených 10 rozpisů. Všech bývají miliony a hledání může trvat velmi dlouho.
+1. Vlevo napiš zadání. Po spuštění je otevřená ukázka. **Nové** připraví kostru vlastního zadání, **Otevřít…** načte uložené.
+   - **Lékaři:** jméno a v hranatých závorkách kvalifikace, třeba `"Adam": ["chirurgie"]`. Bez kvalifikace zůstanou závorky prázdné.
+   - **Směny:** název a kolik lékařů slouží. Když je o víkendu potřeba jiný počet, napiš směnu dvakrát: jednou s dny po až pá, podruhé so a ne.
+   - **Pravidla:** klikni do prázdného řádku mezi závorky u `pravidla`, vyber **Vložit pravidlo** a přepiš jméno a hodnoty. Mezi pravidly musí být čárka, za posledním ne.
+   - Všechny možnosti popisuje [dokumentace](doc/dokumentace.md#5-formát-zadání), i s převodem vět na pravidla.
+2. Vpravo vyber, kolik rozpisů hledat: nejvýš zadaný počet (LIMIT), nejdéle zadaný čas (TIMEOUT), nebo vše (bez omezení). Na začátku je nastavených 10 rozpisů. Všech bývají miliony a hledání může trvat velmi dlouho.
 3. Stiskni **Start**. Sám od sebe se výpočet nikdy nespustí.
 4. **Pauza** výpočet zastaví a **Pokračovat (Resume)** ho obnoví. Nalezené rozpisy si jde prohlížet už během výpočtu.
 5. Když změníš zadání nebo nastavení, stiskni **Počítat znovu (Restart)**. Do té doby je u rozpisu upozornění, že je podle původního zadání.

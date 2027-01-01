@@ -10,7 +10,7 @@ from pathlib import Path
 KOREN = Path(__file__).parent.parent
 sys.path.insert(0, str(KOREN / "src"))
 
-from log import HLAVNI, precti_vypocet, seznam_vypoctu, shrnuti
+from log import HLAVNI, precti_vypocet, seznam_vypoctu
 from nacteni import nacti
 from vypocet import Vypocet
 
@@ -60,7 +60,7 @@ class TestLog(unittest.TestCase):
         self.assertEqual(sorted(z["ukol"] for z in self.zaznamy("úkol hotový")), cisla)
         slozka, start, konec = seznam_vypoctu(self.logy)[0]
         self.assertEqual((konec["duvod"], konec["nalezeno"]), ("hotovo", vypocet.nalezeno()))
-        self.assertEqual(len(shrnuti(precti_vypocet(slozka))), 6)  # hlavní, vlákno a 4 procesy
+        self.assertEqual(len({z["kdo"] for z in precti_vypocet(slozka)}), 6)  # hlavní, vlákno a 4 procesy
 
     def test_pauza_je_v_logu_vsech_procesu(self):
         vypocet = self.spust(nacti(KOREN / "data" / "vu3.json"))

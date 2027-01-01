@@ -84,20 +84,3 @@ def seznam_vypoctu(logy):
         if start is not None:
             vypocty.append((cesta.parent, start, konec))
     return vypocty
-
-
-def shrnuti(zaznamy):
-    """Pro každý proces, co dělal naposledy. U spadlého výpočtu je to stav před pádem."""
-    procesy = {}
-    for zaznam in zaznamy:
-        proces = procesy.setdefault(zaznam["kdo"], {"hotove": 0, "rozdelany": "", "nalezeno": ""})
-        proces["cas"] = zaznam["cas"]
-        proces["udalost"] = zaznam["udalost"]
-        if "nalezeno" in zaznam:
-            proces["nalezeno"] = zaznam["nalezeno"]
-        if zaznam["udalost"] == "úkol začal":
-            proces["rozdelany"] = zaznam["ukol"]
-        if zaznam["udalost"] == "úkol hotový":
-            proces["rozdelany"] = ""
-            proces["hotove"] += 1
-    return procesy

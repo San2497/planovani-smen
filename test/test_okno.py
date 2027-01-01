@@ -13,8 +13,11 @@ KOREN = Path(__file__).parent.parent
 sys.path.insert(0, str(KOREN / "src"))
 
 from log import HLAVNI, Log, nova_slozka
+from nacteni import nacti
 from okno import VZORY, Okno
 from pravidla import PRAVIDLA
+
+VT2 = KOREN / "data" / "vt2.json"
 
 
 class TestOkno(unittest.TestCase):
@@ -130,12 +133,27 @@ class TestOkno(unittest.TestCase):
         self.assertIn("nespustil", o.stav.get())
         self.assertFalse(o.vypocet.nekdo_bezi())
 
-    def test_celkovy_nedostatek_sluzeb_rekne_hned(self):
-        o = self.otevri("vt2")
-        self.pridej_pravidlo({"typ": "nejvyse", "pocet": 2, "obdobi": "týden"})
-        self.stiskni("Start")
-        self.assertIn("potřeba 14 služeb", o.zprava.get())
-        self.assertFalse(o.vypocet.nekdo_bezi())
+    def test_vt2_od_noveho_zadani_jen_ze_vzoru(self):
+        """Stejná cesta jako u zkoušky: Nové, přepsat jména a vložit pravidla z nabídky."""
+        o = self.otevri("vo1")
+        o.nove()
+        text = o.text_zadani().replace('"JMÉNO": []', ", ".join(f'"{j}": []' for j in ["Adam", "Barbora", "Cyril", "David"]))
+        text = text.replace('"DRUHÉ JMÉNO": ["KVALIFIKACE"]', '"Eva": []').replace("Nové zadání", nacti(VT2).nazev)
+        zacatek = json.loads(text)["zacatek"]
+        o.editor.replace("1.0", "end", text.replace(zacatek, "2027-01-04"))
+        pravidla = [
+            ("Nejvýš služeb", '"lekari": ["JMÉNO"], "pocet": 3, "obdobi": "týden"', '"pocet": 1, "obdobi": "den"'),
+            ("Po směně nesmí", "", ""),
+            ("Zákaz služby", '["JMÉNO"], "dny": ["po"], "smena": "noční"', '["Adam"], "dny": ["po", "st"]'),
+            ("Zákaz služby", '["JMÉNO"], "dny": ["po"], "smena": "noční"', '["Barbora"], "dny": ["so", "ne"]'),
+            ("Zákaz služby", '["JMÉNO"], "dny": ["po"], "smena": "noční"', '["Cyril"], "smena": "denní"'),
+            ("Nejméně služeb", "JMÉNO", "David"),
+            ("Nejvýš služeb", "JMÉNO", "Eva"),
+        ]
+        o.editor.mark_set("insert", o.editor.search('"pravidla"', "1.0") + " +1 lines")
+        for i, (nazev, puvodni, nove) in enumerate(pravidla):
+            o.vloz((",\n" if i else "") + VZORY[nazev].replace(puvodni, nove))
+        self.assertEqual(o.precti_zadani(), nacti(VT2))
 
     def test_upozorneni_na_chybejici_odpocinek(self):
         o = self.otevri("vo1")
@@ -164,12 +182,17 @@ class TestOkno(unittest.TestCase):
         h = o.historie
         self.assertEqual(h.tabulka_vypoctu.item("0", "values")[2:], ("hotovo", "4"))
         h.tabulka_vypoctu.selection_set("0")
-        self.cekej(lambda: h.tabulka_procesu.get_children())
-        self.assertEqual(h.tabulka_procesu.get_children()[0], "hlavní")
-        self.assertEqual(len(h.tabulka_procesu.get_children()), 5)  # hlavní, vlákno a 3 procesy
-        h.tabulka_procesu.selection_set("proces 02")
         radky = h.tabulka_zaznamu
-        self.cekej(lambda: {radky.item(i, "values")[1] for i in radky.get_children()} == {"proces 02"})
+        self.cekej(lambda: radky.get_children())
+
+        def kdo():
+            return {radky.item(i, "values")[1] for i in radky.get_children()}
+
+        self.assertEqual(len(kdo()), 5)  # hlavní, vlákno a 3 procesy
+        self.assertEqual(set(h.proces["values"]), {"všechny"} | kdo())
+        h.proces.set("proces 02")
+        h.proces.event_generate("<<ComboboxSelected>>")
+        self.cekej(lambda: kdo() == {"proces 02"})
 
     def test_po_padu_okno_upozorni(self):
         with tempfile.TemporaryDirectory() as logy:

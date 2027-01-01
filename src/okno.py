@@ -9,7 +9,6 @@ from datetime import date, timedelta
 from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
-from formular import Formular, na_text
 from historie import BEZ_KONCE, Historie
 from kontrola import proc_neexistuje, varovani
 from log import LOGY, seznam_vypoctu
@@ -22,8 +21,9 @@ OBNOVENI = 100  # po kolika milisekundách se okno podívá na stav výpočtu
 SOUBORY = [("Zadání JSON", "*.json")]
 NAPOVEDA_ZASKOKU = "Klikni na den a uvidíš, kdo může za koho zaskočit."
 POSTUP = (
-    "Postup: vyplň 1. lékaře, 2. směny a 3. pravidla, potom vpravo stiskni Start. "
-    "Po spuštění je otevřená ukázka, vlastní zadání začni tlačítkem Nové."
+    "Postup: vyplň lékaře, směny a pravidla, potom vpravo stiskni Start. "
+    "Po spuštění je otevřená ukázka, vlastní zadání začni tlačítkem Nové. "
+    "Pravidlo vložíš na místo kurzoru, mezi pravidly musí být čárka."
 )
 ZASTARALE = "Pozor, zadání se mezitím změnilo. Tento rozpis je podle původního, nový spočítá Restart."
 
@@ -37,6 +37,25 @@ POPIS_STAVU = {
     "ukončeno": "Ukončeno",
     "chyba": "Některý proces spadl, výsledek není úplný. Zkus Restart",
 }
+
+# Začátek vlastního zadání, ZAČÁTEK se nahradí datem.
+NOVE_ZADANI = """{
+  "nazev": "Nové zadání",
+  "zacatek": "ZAČÁTEK",
+  "dny": 7,
+  "lekari": {
+    "JMÉNO": [],
+    "DRUHÉ JMÉNO": ["KVALIFIKACE"]
+  },
+  "smeny": [
+    {"nazev": "denní", "pocet": 1},
+    {"nazev": "noční", "pocet": 1}
+  ],
+  "pravidla": [
+
+  ]
+}
+"""
 
 # Vzory, které jde vložit do zadání. Jména a hodnoty si uživatel přepíše.
 VZORY = {
@@ -105,25 +124,19 @@ class Okno:
         ttk.Button(lista, text="Nové", command=self.nove).pack(side="left")
         ttk.Button(lista, text="Otevřít…", command=self.otevri).pack(side="left", padx=4)
         ttk.Button(lista, text="Uložit jako…", command=self.uloz).pack(side="left")
-        ttk.Button(lista, text="Historie", command=self.ukaz_historii).pack(side="right")
-
-        ttk.Label(ram, text=POSTUP, wraplength=560).pack(anchor="w", pady=(0, 6))
-
-        self.zalozky = ttk.Notebook(ram)
-        self.zalozky.pack(fill="both", expand=True)
-        self.formular = Formular(self)
-        self.ram_textu = ttk.Frame(self.zalozky, padding=8)
-        self.zalozky.add(self.ram_textu, text="Text (JSON)")
-        tlacitko = ttk.Menubutton(self.ram_textu, text="Vložit pravidlo")
+        tlacitko = ttk.Menubutton(lista, text="Vložit pravidlo")
         nabidka = tk.Menu(tlacitko, tearoff=False)
         for nazev, vzor in VZORY.items():
             nabidka.add_command(label=nazev, command=lambda vzor=vzor: self.vloz(vzor))
         tlacitko["menu"] = nabidka
-        tlacitko.pack(anchor="w", pady=(0, 6))
-        self.editor = ScrolledText(self.ram_textu, font=("Consolas", 10), undo=True, wrap="word", width=60)
+        tlacitko.pack(side="left", padx=4)
+        ttk.Button(lista, text="Historie", command=self.ukaz_historii).pack(side="right")
+
+        ttk.Label(ram, text=POSTUP, wraplength=560).pack(anchor="w", pady=(0, 6))
+
+        self.editor = ScrolledText(ram, font=("Consolas", 10), undo=True, wrap="word", width=54)
         self.editor.tag_configure("chyba", background="#ffd0d0")
         self.editor.pack(fill="both", expand=True)
-        self.zalozky.bind("<<NotebookTabChanged>>", self.obnov_formular)
 
     def postav_nastaveni(self, rodic):
         ram = ttk.LabelFrame(rodic, text="Kolik rozpisů hledat (platí od dalšího Startu nebo Restartu)", padding=6)
@@ -135,7 +148,7 @@ class Okno:
         volby = [
             ("limit", "Nejvýš", self.limit, "rozpisů (LIMIT)"),
             ("timeout", "Nejdéle", self.timeout, "sekund (TIMEOUT)"),
-            ("bez", "Všechny (bez omezení)", None, ""),
+            ("bez", "Vše (bez omezení)", None, ""),
         ]
         radek = ttk.Frame(ram)
         radek.pack(fill="x")
@@ -143,7 +156,7 @@ class Okno:
             ttk.Radiobutton(radek, text=text, value=hodnota, variable=self.rezim).pack(side="left")
             if promenna is not None:
                 ttk.Entry(radek, textvariable=promenna, width=6).pack(side="left", padx=2)
-                ttk.Label(radek, text=jednotka).pack(side="left", padx=(0, 12))
+                ttk.Label(radek, text=jednotka).pack(side="left", padx=(0, 6))
         ttk.Label(ram, text="Počet procesů (kolik jader počítače použít):").pack(side="left", pady=(6, 0))
         ttk.Entry(ram, textvariable=self.procesy, width=4).pack(side="left", padx=4, pady=(6, 0))
 
@@ -217,17 +230,15 @@ class Okno:
         self.editor.replace("1.0", "end", text)
         self.ulozeny_text = self.text_zadani()
         self.zprava.set("")
-        self.obnov_formular()
 
     def nove(self):
-        """Prázdné zadání na týden od příštího pondělí."""
+        """Připraví zadání na týden od příštího pondělí, stačí do něj dopsat lékaře a pravidla."""
         if not self.smi_zahodit():
             return
         pondeli = date.today() + timedelta(days=7 - date.today().weekday())
-        data = {"nazev": "Nové zadání", "zacatek": pondeli.isoformat(), "dny": 7}
-        self.zapis_data({**data, "lekari": {}, "smeny": [], "pravidla": []})
-        self.ulozeny_text = self.text_zadani()  # o prázdné zadání není škoda přijít
-        self.obnov_formular()
+        self.editor.replace("1.0", "end", NOVE_ZADANI.replace("ZAČÁTEK", pondeli.isoformat()))
+        self.ulozeny_text = self.text_zadani()  # o nevyplněné zadání není škoda přijít
+        self.zprava.set("")
 
     def otevri(self):
         cesta = filedialog.askopenfilename(filetypes=SOUBORY)
@@ -262,46 +273,19 @@ class Okno:
         self.editor.insert("insert", vzor)
         self.editor.focus_set()
 
-    def precti_data(self):
-        """Převede text z editoru na slovník. Řádek s chybným zápisem zvýrazní."""
+    def precti_zadani(self):
+        """Zkontroluje text z editoru. Řádek s chybným zápisem zvýrazní."""
         self.editor.tag_remove("chyba", "1.0", "end")
         try:
-            return precti_data(self.editor.get("1.0", "end"))
+            return vytvor_zadani(precti_data(self.text_zadani()))
         except json.JSONDecodeError as chyba:
             self.editor.tag_add("chyba", f"{chyba.lineno}.0", f"{chyba.lineno + 1}.0")
             self.editor.see(f"{chyba.lineno}.0")
             raise ValueError(
                 f"Chyba v zápisu u řádku {chyba.lineno}, třeba chybějící nebo přebývající čárka"
             ) from None
-
-    def precti_zadani(self):
-        data = self.precti_data()
-        try:
-            return vytvor_zadani(data)
         except (TypeError, AttributeError):
             raise ValueError("Některá hodnota v zadání má špatný typ, třeba text místo čísla") from None
-
-    def zapis_data(self, data):
-        """Zapíše změnu z formuláře do editoru a hned řekne, co zadání ještě chybí."""
-        self.editor.replace("1.0", "end", na_text(data))
-        self.zkontroluj()
-
-    def zkontroluj(self):
-        try:
-            self.precti_zadani()
-            self.zprava.set("")
-        except ValueError as chyba:
-            self.zprava.set(f"Zatím nejde spustit: {chyba}")
-
-    def obnov_formular(self, udalost=None):
-        """Načte formulář z textu. Když je v textu chyba, ukáže místo něj text."""
-        if self.zalozky.select() == str(self.ram_textu):
-            return
-        try:
-            self.formular.obnov()
-        except (ValueError, KeyError, TypeError, AttributeError):
-            self.zalozky.select(self.ram_textu)
-            self.zkontroluj()
 
     # --- ovládání ---
 

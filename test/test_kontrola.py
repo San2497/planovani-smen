@@ -82,15 +82,11 @@ class TestRozsireni(unittest.TestCase):
 
 
 class TestKontrola(unittest.TestCase):
-    def test_nedostatek_za_tyden_i_za_cele_obdobi(self):
-        for obdobi in ("týden", "vše"):
-            with self.subTest(obdobi=obdobi):
-                pravidlo = {"typ": "nejvyse", "pocet": 2, "obdobi": obdobi}
-                duvod = proc_neexistuje(zadani([DENNI, NOCNI], [pravidlo]))
-                self.assertIn("potřeba 8 služeb", duvod)
-                self.assertIn("nejvýš 6", duvod)
-        pravidlo = {"typ": "nejvyse", "pocet": 3, "obdobi": "týden"}  # 9 míst na 8 služeb stačí
-        self.assertIsNone(proc_neexistuje(zadani([DENNI, NOCNI], [pravidlo])))
+    def test_rekne_dny_ktere_nejdou_obsadit(self):
+        zakaz = {"typ": "zakaz", "lekari": ["A", "B"], "dny": ["út"]}
+        jednou_denne = {"typ": "nejvyse", "pocet": 1, "obdobi": "den"}
+        self.assertEqual(proc_neexistuje(zadani([DENNI, NOCNI], [zakaz, jednou_denne])), "Nejde obsadit: út 02.02.2027")
+        self.assertIsNone(proc_neexistuje(zadani([DENNI, NOCNI], [zakaz])))  # C smí sloužit celý den
 
     def test_kontrola_nikdy_neodmitne_resitelne_zadani(self):
         """Na náhodných zadáních: když kontrola hlásí důvod, hledání opravdu nic nenajde."""
@@ -119,7 +115,7 @@ class TestKontrola(unittest.TestCase):
             if duvod is not None:
                 hlaseno += 1
                 self.assertIsNone(next(hledej(pokus), None), (duvod, pravidla))
-        self.assertGreater(hlaseno, 100)
+        self.assertGreater(hlaseno, 50)
 
     def test_varovani(self):
         dvousmenny = zadani([DENNI, NOCNI], dny=2)

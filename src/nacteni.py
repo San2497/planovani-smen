@@ -4,13 +4,11 @@ import json
 from datetime import date, timedelta
 from typing import NamedTuple
 
-from popisky import POPISKY, TYPY
 from pravidla import DNY, OBDOBI, PRAVIDLA, tyka_se
 
 KLICE_ZADANI = {"nazev", "zacatek", "dny", "lekari", "smeny", "pravidla"}
 SEZNAMY = {"lekari", "s", "dny", "krome"}  # klíče, jejichž hodnota musí být seznam
 CISLA = {"pocet": 0, "max": 1, "dnu": 1}  # klíče s celým číslem a jejich nejmenší hodnota
-KLICE_SMENY = {"nazev", "pocet"}, {"max", "dny", "od", "do", "krome"}  # povinné a nepovinné
 
 
 class Smena(NamedTuple):
@@ -50,15 +48,12 @@ def zkontroluj_hodnoty(kde, objekt, povolene):
         if klic not in SEZNAMY and isinstance(hodnota, list):
             raise ValueError(f"{kde}: {klic!r} nesmí být seznam")
         if klic in CISLA and (type(hodnota) is not int or hodnota < CISLA[klic]):
-            raise ValueError(f"{kde}: {POPISKY[klic]} musí být celé číslo, nejméně {CISLA[klic]}")
+            raise ValueError(f"{kde}: {klic!r} musí být celé číslo, nejméně {CISLA[klic]}")
         if klic in povolene:
             hodnoty = hodnota if klic in SEZNAMY else [hodnota]
             for jedna in hodnoty:
                 if jedna not in povolene[klic]:
-                    raise ValueError(
-                        f"{kde}: v políčku {POPISKY[klic]} je {jedna!r}, což zadání nezná. "
-                        "Oprav to, nebo položku odeber"
-                    )
+                    raise ValueError(f"{kde}: v {klic!r} je {jedna!r}, což zadání nezná")
 
 
 def na_datum(text):
@@ -91,7 +86,7 @@ def vytvor_smeny(data):
         nazev = popis["nazev"]
         nejvic = popis.get("max", popis["pocet"])
         if nejvic < popis["pocet"]:
-            raise ValueError(f"Směna {nazev!r}: {POPISKY['max']} nesmí být méně než {POPISKY['pocet']}")
+            raise ValueError(f"Směna {nazev!r}: 'max' nesmí být menší než 'pocet'")
         if nazev not in nazvy:
             nazvy.append(nazev)
         pred = len(smeny)
@@ -108,7 +103,7 @@ def vytvor_smeny(data):
         if len(smeny) == pred:
             raise ValueError(f"Směna {nazev!r} nepřipadá na žádný den, zkontroluj dny a data")
     if not smeny:
-        raise ValueError("Zadání neobsahuje žádnou směnu, přidej ji v záložce Směny")
+        raise ValueError("Zadání neobsahuje žádnou směnu")
     smeny.sort(key=lambda smena: (smena.den, smena.poradi))
     return smeny
 
@@ -119,7 +114,7 @@ def nacti_pravidlo(pravidlo, povolene, smeny):
     if typ not in PRAVIDLA:
         raise ValueError(f"Neznámé pravidlo {typ!r}, umím jen {sorted(PRAVIDLA)}")
     funkce, povinne, nepovinne = PRAVIDLA[typ]
-    kde = f"Pravidlo {TYPY[typ][0]!r}"
+    kde = f"Pravidlo {typ!r}"
     zkontroluj_klice(kde, pravidlo, povinne | {"typ"}, nepovinne)
     zkontroluj_hodnoty(kde, pravidlo, povolene)
 
@@ -135,7 +130,7 @@ def vytvor_zadani(data):
     zkontroluj_klice("Zadání", data, KLICE_ZADANI, set())
     lekari = data["lekari"]
     if not lekari:
-        raise ValueError("Zadání neobsahuje žádného lékaře, přidej ho v záložce Lékaři")
+        raise ValueError("Zadání neobsahuje žádného lékaře")
     kvalifikace = []
     for seznam in lekari.values():
         kvalifikace.extend(seznam)
@@ -149,7 +144,7 @@ def vytvor_zadani(data):
 
     nazvy = []
     for smena in data["smeny"]:
-        zkontroluj_klice("Směna", smena, *KLICE_SMENY)
+        zkontroluj_klice("Směna", smena, {"nazev", "pocet"}, {"max", "dny", "od", "do", "krome"})
         zkontroluj_hodnoty("Směna", smena, povolene)
         nazvy.append(smena["nazev"])
     for klic in ("smena", "po", "nesmi"):

@@ -1,4 +1,4 @@
-"""Tabulka s posuvníkem společná pro hlavní okno, formulář a historii."""
+"""Tabulka s posuvníkem společná pro hlavní okno a historii."""
 
 from tkinter import ttk
 
