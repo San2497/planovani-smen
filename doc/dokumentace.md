@@ -38,6 +38,7 @@ flowchart LR
     U --- E(["Restartovat se změnou"])
     U --- F(["Prohlížet rozpisy"])
     U --- I(["Najít záskok"])
+    U --- K(["Najít výměnu služeb"])
     U --- J(["Uložit rozpis do CSV"])
     U --- G(["Zjistit příčinu pádu"])
     U --- H(["Ukončit aplikaci"])
@@ -55,7 +56,7 @@ flowchart LR
 | P8 | Žádná práce dvakrát, žádné zaseknutí | Rozdělení podle začátku rozpisu, viz [4](#4-synchronizace-procesů) |
 | P9 | Zpětná analýza po pádu | Log a okno Historie, viz [9](#9-log) |
 | P10 | Srozumitelné výsledky | Tabulka po dnech a počet služeb každého lékaře |
-| P11 | Něco navíc | Program najde, kdo může zaskočit za nemocného lékaře, aniž by se změnil zbytek rozpisu. Před výpočtem řekne, který den nejde obsadit. U hotového rozpisu upozorní na chybějící odpočinek a přetížení. První nalezené rozpisy rozdělují služby rovnoměrně |
+| P11 | Něco navíc | Program najde, kdo může zaskočit za nemocného lékaře, aniž by se změnil zbytek rozpisu, a které dvojice lékařů si mohou službu prohodit. Před výpočtem řekne, který den nejde obsadit. U hotového rozpisu upozorní na chybějící odpočinek a přetížení. První nalezené rozpisy rozdělují služby rovnoměrně |
 
 Dva programy jde spustit najednou. Nic spolu nesdílejí a každý výpočet má vlastní složku logu.
 
@@ -66,7 +67,7 @@ Dva programy jde spustit najednou. Nic spolu nesdílejí a každý výpočet má
 | `main.py` | Spuštění okna |
 | `okno.py` | Hlavní okno: text zadání, nastavení, ovládání, výsledky |
 | `historie.py` | Okno s historií výpočtů |
-| `rozpis.py` | Tabulka po dnech, export do CSV a záskoky |
+| `rozpis.py` | Tabulka po dnech, export do CSV, záskoky a výměny služeb |
 | `tabulka.py` | Tabulka společná pro okno a historii |
 | `vypocet.py` | Spouštění a řízení procesů, stav výpočtu |
 | `pracovnik.py` | Pracovní proces |
@@ -85,6 +86,7 @@ classDiagram
         pokracuj()
         ukonci()
         pravidelne()
+        ukaz_vymeny()
     }
     class Historie {
         vyber_vypocet()
@@ -385,6 +387,15 @@ Tlačítko Uložit do CSV uloží rozpis, který je právě zobrazený. První �
 
 Po kliknutí na den program pro každého sloužícího lékaře zkusí všechny ostatní. Náhradníka vypíše, jen když rozpis po výměně splňuje všechna pravidla až do konce období. Počítají se i pravidla o chybějícím lékaři, třeba jeho minimum služeb. Výsledek „nikdo“ tedy znamená, že nestačí vyměnit jednoho člověka. Neznamená, že neexistuje úplně jiný rozpis.
 
+### Výměny služeb
+
+Tlačítko Výměny… ukáže, kdo si může službu z vybraného dne prohodit s někým, kdo slouží jiný den. Každý z dvojice odslouží službu toho druhého, počet služeb se tedy nikomu nezmění. Tím se výměna liší od záskoku, kde náhradník dostane službu navíc.
+
+- Nabídnou se jen výměny, po kterých rozpis splňuje všechna pravidla. Kontroluje se každá směna od dřívější z obou změněných až do konce období.
+- Služby ve stejný den se neprohazují, lékař by tím volno nezískal.
+- Program výměny jen vypíše, rozpis nezmění.
+- Hledá se v právě zobrazeném rozpisu a podle zadání, ze kterého vznikl.
+
 ## 6. Konfigurace
 
 V okně, platí od dalšího Startu nebo Restartu:
@@ -465,7 +476,7 @@ Jeden řádek je jeden JSON. Každý má klíče `cas`, `kdo` a `udalost`, dalš
 
 ## 10. Testování
 
-Spuštění: `python -m unittest discover test`. Dne 1. 1. 2027 prošlo všech **62 testů** (Python 3.12.10, Windows 11, 16 logických jader).
+Spuštění: `python -m unittest discover test`. Dne 1. 1. 2027 prošlo všech **65 testů** (Python 3.12.10, Windows 11, 16 logických jader).
 
 | Soubor | Testů | Co ověřuje |
 |---|---|---|
@@ -474,8 +485,8 @@ Spuštění: `python -m unittest discover test`. Dne 1. 1. 2027 prošlo všech *
 | `test_kontrola.py` | 8 | Rozšířené směny a pravidla proti hrubé síle, neobsaditelné dny na 600 náhodných zadáních, upozornění |
 | `test_ukazky.py` | 8 | VT2, VU3, O4V, R5X a počítací pravidla |
 | `test_vypocet.py` | 11 | Úplnost, velká nemocnice, LIMIT, TIMEOUT, pauza, restart, pád procesu, dva výpočty najednou |
-| `test_rozpis.py` | 2 | Záskoky proti seznamu všech přípustných rozpisů |
-| `test_okno.py` | 18 | Tlačítka, VT2 složené ze vzorů pravidel, neuložené zadání, rozpis podle starého zadání, záskoky, CSV, hlášení a upozornění, změna pravidel za běhu, chyby v zadání, soubory, Historie |
+| `test_rozpis.py` | 4 | Záskoky a výměny proti seznamu všech přípustných rozpisů |
+| `test_okno.py` | 19 | Tlačítka, VT2 složené ze vzorů pravidel, neuložené zadání, rozpis podle starého zadání, záskoky, výměny, CSV, hlášení a upozornění, změna pravidel za běhu, chyby v zadání, soubory, Historie |
 | `test_log.py` | 6 | Úplnost logu, násilné ukončení, useknutý soubor |
 
 Podmínky ukázek jsou v testech napsané znovu podle zadání, bez funkcí z programu. Chyba v pravidle se tak nemůže schovat tím, že by byla i v testu.
@@ -525,6 +536,7 @@ Vstupní rozhraní je zadání v JSON ([5](#5-formát-zadání)), výstupní log
 | 1.3 | 30. 12. 2026 | Formulář pro zadání bez znalosti JSON |
 | 1.4 | 30. 12. 2026 | Srozumitelnější okno: postup, výchozí LIMIT, upozornění na neuložené zadání a na rozpis podle starého zadání |
 | 1.5 | 1. 1. 2027 | Zjednodušení: zadání se píše jen jako text se vzory pravidel, bez formuláře. Kontrola před výpočtem hledá jen neobsaditelné dny. Historie ukazuje záznamy vybraného procesu |
+| 1.6 | 1. 1. 2027 | Výměna služeb mezi dvěma lékaři |
 
 Známá omezení:
 

@@ -31,9 +31,10 @@ python src/main.py data/vu3.json
 5. Když změníš zadání nebo nastavení, stiskni **Počítat znovu (Restart)**. Do té doby je u rozpisu upozornění, že je podle původního zadání.
 6. Nalezenými rozpisy se listuje šipkami. Oranžové upozornění znamená, že rozpis pravidla splňuje, ale někdo má málo odpočinku nebo přes 48 hodin týdně.
 7. Po kliknutí na den v tabulce rozpisu se pod ní ukážou **záskoky**: kdo může nahradit kterého lékaře, aniž by se porušilo pravidlo nebo změnil zbytek rozpisu.
-8. **Uložit do CSV…** uloží zobrazený rozpis jako tabulku pro Excel.
-9. **Historie** ukáže, co dělaly jednotlivé procesy, i když program spadl.
-10. **Ukončit aplikaci** ihned zastaví všechny procesy a zavře okno. Když zadání není uložené, nejdřív se zeptá. Stejně se ptá i **Nové** a **Otevřít…**.
+8. **Výměny…** pro vybraný den ukáže, kdo si s kým může službu prohodit za službu v jiný den. Počet služeb se nikomu nezmění. Program výměnu jen navrhne, rozpis sám nepřepíše.
+9. **Uložit do CSV…** uloží zobrazený rozpis jako tabulku pro Excel.
+10. **Historie** ukáže, co dělaly jednotlivé procesy, i když program spadl.
+11. **Ukončit aplikaci** ihned zastaví všechny procesy a zavře okno. Když zadání není uložené, nejdřív se zeptá. Stejně se ptá i **Nové** a **Otevřít…**.
 
 ## Testy
 
